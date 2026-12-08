@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const element={addEventListener(){}};
+const context=vm.createContext({$:()=>element,document:{addEventListener(){}},addEventListener(){},me:{id:'me'},savedMessageIDs:new Set(),savingMessages:new Set()});
+vm.runInContext(fs.readFileSync('internal/assets/web/context-menu.js','utf8'),context);
+const own=vm.runInContext("messageMenuItems({id:'p1',user_id:'me',message:'Hello'})",context);
+assert.deepEqual(Array.from(own,item=>item.separator?'---':item.label),['Копировать','Удалить','Переслать','Ответить','---','Реакция','Сохранить в избранное','Закрепить']);
+assert.equal(own[1].disabled,false);
+const other=vm.runInContext("messageMenuItems({id:'p2',user_id:'anna',message:'Hello',is_pinned:true})",context);
+assert.equal(other[1].disabled,true);assert.equal(other.at(-1).label,'Открепить');
+assert.equal(vm.runInContext("messageMenuItems({user_id:'me',message:'',type:'system'})[0].disabled",context),true);
+console.log('Message menu order, separator, deletion permissions and pin state passed');

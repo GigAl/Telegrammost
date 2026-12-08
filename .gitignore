@@ -1,0 +1,10 @@
+# Runtime/build products must remain outside source tree.
+*.exe
+*.syso
+*.log
+*.dmp
+telegrammost.json
+session.dpapi
+.cache/
+node_modules/
+__pycache__/

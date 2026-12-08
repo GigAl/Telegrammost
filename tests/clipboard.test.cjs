@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const {File}=require('node:buffer');let paste;
+const ctx=vm.createContext({File,files:[],current:{id:'room'},busy:false,renderFiles(){},toast(){},$:()=>({addEventListener(name,handler){if(name==='paste')paste=handler;}})});
+vm.runInContext(fs.readFileSync('internal/assets/web/upload-limits.js','utf8'),ctx);
+vm.runInContext(fs.readFileSync('internal/assets/web/clipboard.js','utf8'),ctx);
+const png=new File([new Uint8Array([137,80,78,71])],'image.png',{type:'image/png'});
+ctx.clipboard={items:[{kind:'file',type:'image/png',getAsFile:()=>png}],files:[png]};
+let result=vm.runInContext('clipboardImageFiles(clipboard,123)',ctx);
+assert.equal(result.length,1,'items and files must not duplicate image');assert.equal(result[0].name,'clipboard-123-1.png');assert.equal(result[0].size,png.size);
+ctx.clipboard={files:[png]};assert.equal(vm.runInContext('clipboardImageFiles(clipboard).length',ctx),1,'files fallback');
+let prevented=false;paste({clipboardData:{items:[{kind:'string',type:'text/plain'}]},preventDefault(){prevented=true;}});assert.equal(prevented,false,'plain text paste must remain native');
+paste({clipboardData:{files:[png]},preventDefault(){prevented=true;}});assert.equal(prevented,true);assert.equal(ctx.files.length,1);
+ctx.busy=true;paste({clipboardData:{files:[png]},preventDefault(){}});assert.equal(ctx.files.length,1,'no attachments lost during in-flight send');
+ctx.busy=false;ctx.oversize={size:2*1024*1024*1024+1};assert.equal(vm.runInContext('queueAttachments([oversize])',ctx),false);assert.equal(ctx.files.length,1,'oversize must preserve existing attachments');
+console.log('Clipboard image extraction, no duplicates, normal text paste, send guard and upload-size cap passed');

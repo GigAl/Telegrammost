@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const input={value:'Привет @ан',selectionStart:10,selectionEnd:10,addEventListener(){},setAttribute(){},removeAttribute(){},focus(){},dispatchEvent(){},setRangeText(value,start,end){this.value=this.value.slice(0,start)+value+this.value.slice(end);}};
+const list={hidden:true};
+const context=vm.createContext({$:id=>id==='message'?input:list,document:{addEventListener(){}},clearTimeout,Event:class{}});
+vm.runInContext(fs.readFileSync('internal/assets/web/mentions.js','utf8'),context);
+assert.equal(vm.runInContext("mentionAt('mail@example.org',16)",context),null);
+assert.equal(vm.runInContext("mentionAt('Привет @ан',10).term",context),'ан');
+assert.equal(vm.runInContext("mentionAt('@',1).start",context),0);
+assert.equal(vm.runInContext("mentionAt('(@john.doe',10).term",context),'john.doe');
+input.value='Привет @ан остальной текст';
+vm.runInContext("mentionContext={start:7,end:10,term:'ан'};selectMention({username:'anna'})",context);
+assert.equal(input.value,'Привет @anna  остальной текст');
+assert.equal(list.hidden,true);
+console.log('Mention parsing, email exclusion, username insertion and closing passed');
