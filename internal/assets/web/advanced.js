@@ -1,7 +1,7 @@
 'use strict';
 const presence=new Map();let presenceBusy=false,presenceSession=0,presenceWanted=false;
 const presenceLabels={online:'В сети',offline:'Не в сети',away:'Нет на месте',dnd:'Не беспокоить'};
-function clearAdvanced(){hideMessageMenu();$('delete-message-dialog').close();deleteTarget=null;presence.clear();presenceSession++;$('server-search-dialog').close();$('account-dialog').close();searchVersion++;}
+function clearAdvanced(){$('settings-dialog').close();$('setting-avatar-file').value='';$('setting-avatar-status').textContent='';hideMessageMenu();$('delete-message-dialog').close();deleteTarget=null;presence.clear();presenceSession++;$('server-search-dialog').close();$('account-dialog').close();searchVersion++;}
 function presenceText(id){
   const s=presence.get(id);if(!s)return 'Статус неизвестен';
   let text=presenceLabels[s.status]||'Статус неизвестен';
@@ -101,4 +101,25 @@ $('account-form').onsubmit=async e=>{
     const user=demo?{...me,...data}:await mm('users/'+me.id+'/patch',{method:'PUT',body:JSON.stringify(data)});
     me={...me,...user};users.set(me.id,me);refreshUserAvatars(me.id);$('account-dialog').close();toast('Профиль сохранён в Mattermost');
   }catch(e){$('account-error').textContent=errorText(e);}finally{b.disabled=false;}
+};
+
+let avatarUploading=false;
+$('setting-avatar-upload').onclick=async()=>{
+  const status=$('setting-avatar-status'),input=$('setting-avatar-file'),button=$('setting-avatar-upload');
+  if(avatarUploading)return;
+  if(demo){status.textContent='Загрузка доступна после входа в Mattermost';return;}
+  const file=input.files?.[0];
+  if(!file){status.textContent='Сначала выберите изображение';return;}
+  if(file.size>10*1024*1024){status.textContent='Аватарка должна быть не больше 10 МБ';return;}
+  if(!/^image\/(png|jpeg|gif)$/i.test(file.type)){status.textContent='Выберите PNG, JPEG или GIF';return;}
+  const epoch=streamEpoch,userID=me?.id;
+  avatarUploading=true;button.disabled=true;input.disabled=true;status.textContent='Загрузка на сервер…';
+  try{
+    const body=new FormData();body.append('image',file);
+    await api('avatar',{method:'POST',body});
+    if(epoch!==streamEpoch||me?.id!==userID)return;
+    me={...me,last_picture_update:Date.now()};users.set(me.id,me);refreshUserAvatars(me.id);
+    input.value='';status.textContent='Аватарка сохранена на сервере Mattermost';
+  }catch(e){if(epoch===streamEpoch&&me?.id===userID)status.textContent='Не удалось загрузить аватарку: '+errorText(e);}
+  finally{avatarUploading=false;button.disabled=false;input.disabled=false;}
 };

@@ -10,6 +10,9 @@ import (
 
 func Wide(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
 
+// Keep Go buffers passed as native addresses alive and off movable stacks.
+//
+//go:uintptrescapes
 func Call(d *syscall.LazyDLL, name string, args ...uintptr) uintptr {
 	v, _, _ := d.NewProc(name).Call(args...)
 	return v

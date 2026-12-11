@@ -27,6 +27,9 @@ var ole32 = syscall.NewLazyDLL("ole32.dll")
 
 type comObject struct{ vtable *[64]uintptr }
 
+// COM output parameters must not point into a stack that can move during the call.
+//
+//go:uintptrescapes
 func comCall(object *comObject, index int, args ...uintptr) uintptr {
 	if object == nil {
 		return 0x80004003
@@ -330,7 +333,11 @@ func (v *webView) close() {
 type WebView = webView
 type winRect = win.Rect
 
-var call = win.Call
+//go:uintptrescapes
+func call(d *syscall.LazyDLL, name string, args ...uintptr) uintptr {
+	return win.Call(d, name, args...)
+}
+
 var wide = win.Wide
 var nativePointer = win.NativePointer
 var user32 = win.User32

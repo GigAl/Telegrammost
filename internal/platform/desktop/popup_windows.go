@@ -120,7 +120,16 @@ func (d *desktop) showPopup(item notice, now time.Time) {
 	d.popupDeadline = now.Add(popupLifetime)
 	call(user32, "SetWindowTextW", d.popupTitle, uintptr(unsafe.Pointer(wide("Telegrammost"))))
 	call(user32, "SetWindowTextW", d.popupSubtitle, uintptr(unsafe.Pointer(wide(truncateRunes(item.title, 75)))))
-	call(user32, "SendMessageW", d.popupIcon, 0x170, d.appIcon, 0)
+	oldAvatar := d.popupAvatar
+	d.popupAvatar = avatarIcon(item.avatar, 32)
+	icon := d.popupAvatar
+	if icon == 0 {
+		icon = d.appIcon
+	}
+	call(user32, "SendMessageW", d.popupIcon, 0x170, icon, 0)
+	if oldAvatar != 0 {
+		call(user32, "DestroyIcon", oldAvatar)
+	}
 	call(user32, "SetWindowTextW", d.popupBody, uintptr(unsafe.Pointer(wide(truncateRunes(item.body, 170)))))
 	monitor := call(user32, "MonitorFromWindow", d.frame, 2)
 	info := monitorInfo{}
@@ -169,6 +178,10 @@ func (d *desktop) destroyPopup() {
 	if d.popup != 0 {
 		call(user32, "DestroyWindow", d.popup)
 		d.popup = 0
+	}
+	if d.popupAvatar != 0 {
+		call(user32, "DestroyIcon", d.popupAvatar)
+		d.popupAvatar = 0
 	}
 	d.freePopupStyle()
 }

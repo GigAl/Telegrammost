@@ -22,8 +22,8 @@ async function fetchAttachment(id,entry){
   return entry.download;
 }
 function attachmentEntry(id,hint){
-  if(mediaCache.has(id))return mediaCache.get(id);
-  const entry={invalid:false,url:null,abort:new AbortController()};mediaCache.set(id,entry);
+  if(mediaCache.has(id)){const cached=mediaCache.get(id);if(Date.now()-cached.created<10*24*60*60*1000)return cached;cached.invalid=true;cached.abort?.abort();if(cached.url)URL.revokeObjectURL(cached.url);mediaCache.delete(id);}
+  const entry={created:Date.now(),invalid:false,url:null,abort:new AbortController()};mediaCache.set(id,entry);
   entry.info=(async()=>{
     let info=hint?.mime_type?{...hint}:null;
     if(!info)try{info=await mm('files/'+encodeURIComponent(id)+'/info',{signal:entry.abort.signal});}catch(error){

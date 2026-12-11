@@ -48,7 +48,7 @@ func (d *desktop) refreshSeasonalLogo(now time.Time) {
 	call(user32, "SendMessageW", d.frame, 0x80, 1, large)
 	call(user32, "SendMessageW", d.frame, 0x80, 0, small)
 	d.appIcon = large
-	if d.popup != 0 && d.popupIcon != 0 {
+	if d.popup != 0 && d.popupIcon != 0 && d.popupAvatar == 0 {
 		call(user32, "SendMessageW", d.popupIcon, 0x170, large, 0)
 	}
 	d.refreshTrayBadge()

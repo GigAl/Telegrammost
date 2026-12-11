@@ -93,6 +93,7 @@ async function applyLiveEvent(event,epoch){
   if(event.type==='desktop_visibility'){nativeAppVisible=!!event.data?.visible;if(nativeAppVisible){requestLiveRefresh(true);refreshPresence(true);checkClickedNotification();}return;}
   if(event.type==='external_link_result'){if(event.data?.ok===false)toast(event.data.message||'Не удалось открыть ссылку');return;}
   if(event.type==='notification_click'){checkClickedNotification();return;}
+  if(event.type==='emoji_changed'){customEmojiLoadedAt=0;await loadCustomEmoji();return;}
   if(event.type==='status_change'){updatePresence(event.data);return;}
   if(event.type==='transport'){transportStatus(event.data?.state);return;}
   if(event.type==='auth_expired'){toast('Сессия истекла. Войдите снова.');reset();return;}

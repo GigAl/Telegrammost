@@ -11,7 +11,7 @@ import (
 
 func (a *app) proxy(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
-	base, token := a.base, a.token
+	base, token, user := a.base, a.token, a.userID
 	a.mu.RUnlock()
 	if token == "" {
 		http.Error(w, "Сначала войдите в Mattermost", 401)
@@ -77,6 +77,13 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]bool{"marked": false})
 		return
 	}
+	cacheKey := ""
+	if a.mediaDisk != nil && user != "" && r.Method == http.MethodGet && cachedAttachmentPath.MatchString(path) {
+		cacheKey = a.mediaDisk.key(base, user, path)
+		if a.mediaDisk.serve(w, r, cacheKey) {
+			return
+		}
+	}
 	endpoint := base + "/api/v4/" + path
 	if r.URL.RawQuery != "" {
 		endpoint += "?" + r.URL.RawQuery
@@ -121,7 +128,11 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request) {
 	if path == "channels/members/me/view" && res.StatusCode >= 200 && res.StatusCode < 300 {
 		a.requestUnreadRefresh()
 	}
-	copyResponse(w, res)
+	if cacheKey != "" {
+		a.mediaDisk.copy(w, res, cacheKey, path)
+	} else {
+		copyResponse(w, res)
+	}
 }
 
 func copyResponse(w http.ResponseWriter, res *http.Response) {

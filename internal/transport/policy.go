@@ -5,7 +5,7 @@ import (
 	"regexp"
 )
 
-var allowedGet = regexp.MustCompile(`^(config/client|users/me|users/[a-zA-Z0-9]+/status|users/autocomplete|users/me/teams|users/[a-zA-Z0-9]+/image|users/me/teams/[a-zA-Z0-9]+/channels(/members)?|channels/[a-zA-Z0-9]+(/posts|/pinned)?|posts/[a-zA-Z0-9]+(/reactions)?|files/[a-zA-Z0-9]+(/info)?)$`)
+var allowedGet = regexp.MustCompile(`^(emoji|emoji/[a-zA-Z0-9]+/image|config/client|users/me|users/[a-zA-Z0-9]+/status|users/autocomplete|users/me/teams|users/[a-zA-Z0-9]+/image|users/me/teams/[a-zA-Z0-9]+/channels(/members)?|channels/[a-zA-Z0-9]+(/posts|/pinned)?|posts/[a-zA-Z0-9]+(/reactions)?|files/[a-zA-Z0-9]+(/info)?)$`)
 
 var allowedReactionDelete = regexp.MustCompile(`^users/[a-zA-Z0-9]+/posts/[a-zA-Z0-9]+/reactions/[a-zA-Z0-9_+\-]+$`)
 

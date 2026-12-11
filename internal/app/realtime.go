@@ -402,6 +402,8 @@ func (a *app) dispatchRealtime(ctx context.Context, c liveCredentials, event mmS
 		return
 	}
 	switch event.Event {
+	case "emoji_added", "emoji_deleted":
+		a.live.publish(liveEvent{Type: "emoji_changed"})
 	case "posted", "post_deleted", "channel_viewed", "channel_member_updated", "channel_deleted", "user_added", "user_removed", "direct_added", "group_added":
 		a.requestUnreadRefresh()
 	}

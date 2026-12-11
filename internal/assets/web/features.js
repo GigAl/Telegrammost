@@ -1,19 +1,6 @@
 'use strict';
 
-const emojiNames = {
-  smile:'😄', smiling_face_with_3_hearts:'🥰', grinning:'😀', grin:'😁', joy:'😂', rofl:'🤣',
-  blush:'😊', wink:'😉', heart_eyes:'😍', kissing_heart:'😘', sunglasses:'😎', thinking_face:'🤔',
-  neutral_face:'😐', expressionless:'😑', slightly_smiling_face:'🙂', upside_down_face:'🙃',
-  sweat_smile:'😅', laughing:'😆', yum:'😋', stuck_out_tongue:'😛', stuck_out_tongue_winking_eye:'😜',
-  sleeping:'😴', confused:'😕', cry:'😢', sob:'😭', angry:'😠', rage:'😡', scream:'😱',
-  sweat:'😓', disappointed:'😞', weary:'😩', astonished:'😲', flushed:'😳', innocent:'😇',
-  '+1':'👍', thumbsup:'👍', '-1':'👎', thumbsdown:'👎', clap:'👏', raised_hands:'🙌',
-  pray:'🙏', wave:'👋', ok_hand:'👌', muscle:'💪', handshake:'🤝', point_up:'☝️',
-  heart:'❤️', broken_heart:'💔', fire:'🔥', tada:'🎉', rocket:'🚀', star:'⭐', sparkles:'✨',
-  eyes:'👀', brain:'🧠', bulb:'💡', white_check_mark:'✅', x:'❌', warning:'⚠️',
-  question:'❓', '100':'💯', coffee:'☕', cake:'🎂', gift:'🎁', computer:'💻',
-  hammer_and_wrench:'🛠️', bug:'🐛', memo:'📝', calendar:'📅', hourglass:'⌛', party_parrot:'🦜'
-};
+const emojiNames = Object.fromEntries((typeof mattermostEmojiData==='undefined'?[]:mattermostEmojiData).flatMap(e=>e[1].map(name=>[name,e[2]])));
 function updateChatView(){
   document.querySelectorAll('[data-chat-view]').forEach(b=>{const active=b.dataset.chatView===chatView;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
   $('list-label').textContent=(chatView==='unread'?'НОВЫЕ СООБЩЕНИЯ':chatView==='favorites'?'ИЗБРАННЫЕ':filter==='direct'?'ЛИЧНЫЕ СООБЩЕНИЯ':'ВСЕ ЧАТЫ');
@@ -43,20 +30,10 @@ function emojify(text) {
 let emojiTarget=null,emojiSelection=[0,0],forwardPost=null,forwardBusy=false;
 function openEmoji(post=null) {
   emojiTarget=post;emojiSelection=[$('message').selectionStart,$('message').selectionEnd];
-  $('emoji-title').textContent=post?'Добавить реакцию':'Смайлики';$('emoji-grid').replaceChildren();
-  const seen=new Set();
-  for(const [name,symbol] of Object.entries(emojiNames)) {
-    if(seen.has(symbol))continue;seen.add(symbol);
-    const b=document.createElement('button');b.type='button';b.className='emoji-option';b.textContent=symbol;b.title=':'+name+':';b.setAttribute('aria-label',name);
-    b.onclick=async()=>{
-      $('emoji-dialog').close();
-      if(emojiTarget){await toggleReaction(emojiTarget,name);return;}
-      const text=$('message');const [start,end]=emojiSelection;
-      text.setRangeText(symbol,start,end,'end');text.focus();text.dispatchEvent(new Event('input'));
-    };
-    $('emoji-grid').append(b);
-  }
-  $('emoji-dialog').showModal();fitEmojiDialog();
+  $('emoji-title').textContent=post?'Добавить реакцию':'Смайлики Mattermost';
+  $('emoji-search').value='';emojiPageSize=200;renderEmojiPicker();
+  $('emoji-dialog').showModal();fitEmojiDialog();$('emoji-search').focus();
+  loadCustomEmoji();
 }
 function emojiLayout(count,width,height){
   const gap=3;let best={cell:0,columns:1};
@@ -68,15 +45,7 @@ function emojiLayout(count,width,height){
 }
 function fitEmojiDialog(){
   const dialog=$('emoji-dialog');if(!dialog.open)return;
-  const count=$('emoji-grid').children.length;if(!count)return;
-  const maxWidth=Math.min(520,innerWidth-24),padding=34,gap=3;
-  dialog.style.width=maxWidth+'px';
-  const heading=dialog.querySelector('.dialog-heading');const style=getComputedStyle(heading);
-  const header=heading.getBoundingClientRect().height+parseFloat(style.marginBottom||0);
-  const width=maxWidth-padding,height=Math.max(16,innerHeight-24-padding-header);
-  const best=emojiLayout(count,width,height);
-  const cell=Math.max(1,best.cell);dialog.style.width=(best.columns*cell+(best.columns-1)*gap+padding)+'px';
-  dialog.style.setProperty('--emoji-cell',cell+'px');dialog.style.setProperty('--emoji-font',Math.max(8,Math.min(28,cell-8))+'px');dialog.style.setProperty('--emoji-columns',best.columns);
+  dialog.style.width=Math.min(520,innerWidth-24)+'px';
 }
 addEventListener('resize',fitEmojiDialog);
 function appendQuickActions(row,p){
@@ -101,7 +70,7 @@ function messageActions(bubble,p) {
   const bar=document.createElement('div');bar.className='reactions';
   for(const [name,reactions] of groups) {
     const mine=reactions.some(r=>r.user_id===me.id);const b=document.createElement('button');
-    b.type='button';b.className='reaction'+(mine?' mine':'');b.textContent=(emojiNames[name]||':'+name+':')+' '+reactions.length;
+    b.type='button';b.className='reaction'+(mine?' mine':'');appendEmoji(b,name);b.append(document.createTextNode(' '+reactions.length));
     bindReactionTooltip(b,name,reactions);
     b.onclick=()=>toggleReaction(p,name);bar.append(b);
   }
@@ -187,7 +156,7 @@ $('tray-hide').onclick=async()=>{try{await api('desktop/hide',{method:'POST'});}
 $('settings-open').onclick=async()=>{
   try {
     const s=await api('settings');for(const key of ['notifications','sound','autostart','auto-login'])$('setting-'+key).checked=s[key.replace('-','_')];
-    fillAppearanceSettings(s);fillSoundSettings(s);renderQuietStatus(s);$('settings-dialog').showModal();
+    fillAppearanceSettings(s);fillSoundSettings(s);renderQuietStatus(s);if(!avatarUploading){$('setting-avatar-file').value='';$('setting-avatar-status').textContent='';}$('settings-dialog').showModal();loadUpdateVersion();
   }catch(e){toast(errorText(e));}
 };
 $('settings-close').onclick=()=>$('settings-dialog').close();

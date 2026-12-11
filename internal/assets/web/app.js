@@ -35,7 +35,7 @@ $('login-form').onsubmit=async e=>{e.preventDefault();$('login-error').textConte
   localStorage.setItem('server',$('server').value);$('password').value='';$('token').value='';$('mfa').value='';users.set(me.id,me);await start();
 }catch(e){$('login-error').textContent=errorText(e);}finally{$('password').value='';$('token').value='';$('mfa').value='';$('login-submit').disabled=false;}};
 async function start(){
-	stopRealtime();clearAvatarCache();clearSavedMessages();resetUploadLimits();
+	stopRealtime();clearAvatarCache();clearCustomEmoji();clearSavedMessages();resetUploadLimits();
 	if(demo)for(const c of channels)if(c._unread===undefined)c._unread=c.id==='design'?2:c.type==='D'?1:0;
   if(!demo){teams=await mm('users/me/teams');await loadUploadLimits();}
   $('team-select').replaceChildren();
@@ -45,6 +45,7 @@ async function start(){
   const savedView=await restoreViewState();
   chatView=savedView.view;filter=savedView.filter;if(teams.some(t=>t.id===savedView.team_id))$('team-select').value=savedView.team_id;setFilter(filter,false);favorites=demo?new Set(['design']):new Set((await api('favorites')).favorites||[]);readCounts.clear();await loadAlertSettings();await loadChatListSettings();
   await refreshSavedMessageIDs();await loadChannels();$('login-screen').hidden=true;$('app').hidden=false;
+  loadCustomEmoji();
   $('connection').textContent=demo?'Демоверсия · без подключения':'WebSocket · подключение…';startRealtime();
   const restored=channels.find(c=>c.id===savedView.channel_id);if(restored)await selectChannel(restored);else saveViewState();
 }
@@ -169,10 +170,10 @@ async function downloadFile(id,button){if(demo){toast('Демонстрацио�
 $('composer').onsubmit=async e=>{e.preventDefault();if(busy||!current)return;const text=$('message').value.trim();if(!text&&!files.length)return;const target=current,gen=generation,root=reply?(reply.root_id||reply.id):'',selected=[...files];busy=true;$('send').disabled=true;$('chat-status').textContent='Отправка…';
   try{let ids=[];if(!demo&&selected.length){ids=await uploadAttachments(target.id,selected,(index,total)=>{$('chat-status').textContent='Загрузка файла '+index+' из '+total+'…';});}
     let p;if(demo){p={id:'local'+Date.now(),channel_id:target.id,user_id:me.id,message:text,create_at:Date.now(),root_id:root,file_ids:selected.map((_,i)=>'demo'+i)};demoStore.get(target.id).push(p);}else p=await post('posts',{channel_id:target.id,message:text,root_id:root,file_ids:ids});
-    drafts.delete(target.id);attachmentDrafts.delete(target.id);if(gen===generation){$('message').value='';$('message').style.height='auto';updateComposerPreview();reply=null;files=[];$('reply-bar').hidden=true;renderFiles();notePostChange(p.id);posts.set(p.id,p);order=[...posts.values()].sort((a,b)=>a.create_at-b.create_at).map(p=>p.id);renderMessages();$('messages').scrollTop=$('messages').scrollHeight;target._preview=text||'Вложение';target.last_post_at=p.create_at;renderChannels();}
+    drafts.delete(target.id);attachmentDrafts.delete(target.id);if(gen===generation){resetMessageScroll();$('message').value='';$('message').style.height='auto';updateComposerPreview();reply=null;files=[];$('reply-bar').hidden=true;renderFiles();notePostChange(p.id);posts.set(p.id,p);order=[...posts.values()].sort((a,b)=>a.create_at-b.create_at).map(p=>p.id);renderMessages();$('messages').scrollTop=$('messages').scrollHeight;target._preview=text||'Вложение';target.last_post_at=p.create_at;renderChannels();}
   }catch(e){toast('Не удалось отправить: '+errorText(e));}finally{busy=false;$('send').disabled=false;$('chat-status').textContent='';}
 };
-$('message').onkeydown=e=>{if(formatShortcut(e)||mentionKey(e))return;if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit();}};
+$('message').onkeydown=e=>{if(formatShortcut(e)||emojiSuggestionKey(e)||mentionKey(e))return;if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit();}};
 $('message').oninput=()=>{const el=$('message');el.style.height='auto';el.style.height=Math.min(el.scrollHeight,160)+'px';};
 $('attach').onclick=()=>$('file-input').click();
 $('file-input').onchange=()=>{queueAttachments([...$('file-input').files]);$('file-input').value='';};
@@ -191,7 +192,7 @@ $('theme').onclick=()=>{document.body.classList.toggle('dark');localStorage.setI
 $('search-toggle').onclick=()=>{$('message-search-bar').hidden=!$('message-search-bar').hidden;if(!$('message-search-bar').hidden)$('message-search').focus();};
 $('message-search').oninput=renderMessages;
 $('clear-search').onclick=()=>{$('message-search').value='';$('message-search-bar').hidden=true;renderMessages();};
-function reset(){resetUploadLimits();resetMessageScroll();clearSavedMessages();hideReactionTooltip();clearChatListSettings();resetViewSession();resetFormatting();clearAlerts();clearAdvanced();hideMentions();stopRealtime();clearAvatarCache();++generation;me=null;current=null;posts.clear();channels=[];teams=[];users.clear();drafts.clear();attachmentDrafts.clear();files=[];reply=null;demo=false;$('app').hidden=true;$('login-screen').hidden=false;$('people-dialog').close();$('chat').hidden=true;$('empty').hidden=false;$('app').classList.remove('chat-open');}
+function reset(){clearCustomEmoji();resetUploadLimits();resetMessageScroll();clearSavedMessages();hideReactionTooltip();clearChatListSettings();resetViewSession();resetFormatting();clearAlerts();clearAdvanced();hideMentions();stopRealtime();clearAvatarCache();++generation;me=null;current=null;posts.clear();channels=[];teams=[];users.clear();drafts.clear();attachmentDrafts.clear();files=[];reply=null;demo=false;$('app').hidden=true;$('login-screen').hidden=false;$('people-dialog').close();$('chat').hidden=true;$('empty').hidden=false;$('app').classList.remove('chat-open');}
 $('logout').onclick=async()=>{try{await api('logout',{method:'POST'});reset();}catch(e){toast(errorText(e));}};
 $('new-chat').onclick=()=>{$('people-dialog').showModal();$('people-search').focus();};
 $('close-people').onclick=()=>$('people-dialog').close();

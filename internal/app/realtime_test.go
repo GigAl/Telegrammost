@@ -18,6 +18,14 @@ import (
 func TestWebSocketEventsAndNotificationsWithoutPolling(t *testing.T) {
 	var restCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sub/api/v4/users/anna" {
+			w.Write([]byte(`{"first_name":"Анна","last_name":"Иванова","username":"anna.system"}`))
+			return
+		}
+		if r.URL.Path == "/sub/api/v4/users/anna/image" {
+			w.Write([]byte("avatar"))
+			return
+		}
 		if r.URL.Path != "/sub/api/v4/websocket" {
 			restCalls.Add(1)
 			w.WriteHeader(500)
@@ -84,7 +92,7 @@ func TestWebSocketEventsAndNotificationsWithoutPolling(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	d.mu.Lock()
-	if len(d.notices) != 1 || d.notices[0].body != "Анна: Привет!" || !d.notices[0].sound || d.notices[0].postID != "incoming" {
+	if len(d.notices) != 1 || d.notices[0].body != "Анна Иванова: Привет!" || string(d.notices[0].avatar) != "avatar" || !d.notices[0].sound || d.notices[0].postID != "incoming" {
 		t.Errorf("unexpected notifications: %+v", d.notices)
 	}
 	d.mu.Unlock()

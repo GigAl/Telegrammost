@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -54,8 +56,52 @@ func (a *app) notifyIncoming(c liveCredentials, p mmPost, data map[string]json.R
 	if body == "" {
 		body = "Вложение"
 	}
-	if author := socketText(data, "sender_name"); author != "" {
+	author, avatar := a.notificationSender(c, p.UserID, socketText(data, "sender_name"))
+	if !a.currentCredentials(c) {
+		return
+	}
+	if author != "" {
 		body = author + ": " + body
 	}
-	a.desktop.NotifyIncoming(title, body, sound, c.base+"\n"+c.user, p.ChannelID, p.ID)
+	a.desktop.NotifyIncoming(title, body, sound, c.base+"\n"+c.user, p.ChannelID, p.ID, avatar)
+}
+
+// Resolve the same full name used by the chat, and fetch the picture with server credentials.
+func (a *app) notificationSender(c liveCredentials, userID, fallback string) (string, []byte) {
+	if a.client == nil || userID == "" {
+		return fallback, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	path := "users/" + url.PathEscape(userID)
+	var user struct {
+		First    string `json:"first_name"`
+		Last     string `json:"last_name"`
+		Username string `json:"username"`
+	}
+	if a.fetchMM(ctx, c.base, c.token, path, &user) == nil {
+		if name := strings.TrimSpace(user.First + " " + user.Last); name != "" {
+			fallback = name
+		} else if user.Username != "" {
+			fallback = user.Username
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", c.base+"/api/v4/"+path+"/image", nil)
+	if err != nil {
+		return fallback, nil
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	res, err := a.client.Do(req)
+	if err != nil {
+		return fallback, nil
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fallback, nil
+	}
+	picture, err := io.ReadAll(io.LimitReader(res.Body, (2<<20)+1))
+	if err != nil || len(picture) > 2<<20 {
+		return fallback, nil
+	}
+	return fallback, picture
 }

@@ -1,0 +1,7 @@
+Mattermost emoji names and Unicode sequence catalog
+Copyright (c) Mattermost, Inc.
+Source: https://github.com/mattermost/mattermost/blob/master/webapp/channels/src/utils/emoji.json
+Downloaded 2026-12-10; converted to a compact alias/Unicode catalog in emoji-data.js.
+Licensed under Apache License 2.0 (Mattermost-Emoji-LICENSE.txt).
+No Apple, Google, Twitter, or Facebook emoji artwork is bundled.
+Emoji characters use the operating system font.

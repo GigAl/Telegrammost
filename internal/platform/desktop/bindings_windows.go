@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"syscall"
 	bundled "telegrammost/internal/assets"
 	"telegrammost/internal/domain"
 	win "telegrammost/internal/platform/windows"
@@ -18,7 +19,15 @@ var muted = domain.Muted
 var seasonalLogo = domain.SeasonalLogo
 var notificationAudioKind = domain.NotificationAudioKind
 var assets = bundled.Files
-var call = win.Call
+
+// This must be a declared function: a function variable loses the compiler's
+// uintptr escape contract at callers that pass Go buffers to Windows.
+//
+//go:uintptrescapes
+func call(d *syscall.LazyDLL, name string, args ...uintptr) uintptr {
+	return win.Call(d, name, args...)
+}
+
 var wide = win.Wide
 var nativePointer = win.NativePointer
 var user32 = win.User32
@@ -50,8 +59,8 @@ func (d *desktop) Run(show bool)                         { d.run(show) }
 func (d *desktop) Command(message uint32)                { d.command(message) }
 func (d *desktop) IsForeground() bool                    { return d.isForeground() }
 func (d *desktop) Notify(title, body string, sound bool) { d.notify(title, body, sound) }
-func (d *desktop) NotifyIncoming(title, body string, sound bool, identity, channel, postID string) {
-	d.notifyIncoming(title, body, sound, identity, channel, postID)
+func (d *desktop) NotifyIncoming(title, body string, sound bool, identity, channel, postID string, avatar ...[]byte) {
+	d.notifyIncoming(title, body, sound, identity, channel, postID, avatar...)
 }
 func (d *desktop) PendingTarget(base, user string) domain.NoticeTarget {
 	return d.pendingTarget(liveCredentials{base: base, user: user})

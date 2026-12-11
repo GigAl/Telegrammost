@@ -66,9 +66,11 @@ type notice struct {
 	sound             bool
 	identity, channel string
 	postID            string
+	avatar            []byte
 }
 
 type desktop struct {
+	presenceChanges                                            chan struct{}
 	mu                                                         sync.Mutex
 	window                                                     uintptr
 	address, profile                                           string
@@ -85,6 +87,7 @@ type desktop struct {
 	onVisibility                                               func(bool)
 	popup, popupTitle, popupBody, popupClose, popupFont        uintptr
 	popupSubtitle, popupHint, popupIcon                        uintptr
+	popupAvatar                                                uintptr
 	popupTitleFont, popupSmallFont, popupCloseFont, popupBrush uintptr
 	popupBgColor, popupTextColor, popupMutedColor              uint32
 	popupRadius                                                int32
@@ -104,7 +107,7 @@ type desktop struct {
 }
 
 func newDesktop(address, profile string, quit func()) *desktop {
-	return &desktop{address: address, profile: profile, quit: quit}
+	return &desktop{address: address, profile: profile, quit: quit, presenceChanges: make(chan struct{}, 1)}
 }
 
 func activateExisting() bool {
@@ -154,9 +157,13 @@ func (d *desktop) notify(title, body string, sound bool) {
 	}
 }
 
-func (d *desktop) notifyIncoming(title, body string, sound bool, identity, channel, postID string) {
+func (d *desktop) notifyIncoming(title, body string, sound bool, identity, channel, postID string, avatar ...[]byte) {
 	d.mu.Lock()
-	d.notices = append(d.notices, notice{title: title, body: body, sound: sound, identity: identity, channel: channel, postID: postID})
+	var picture []byte
+	if len(avatar) > 0 {
+		picture = append([]byte(nil), avatar[0]...)
+	}
+	d.notices = append(d.notices, notice{title: title, body: body, sound: sound, identity: identity, channel: channel, postID: postID, avatar: picture})
 	h := d.window
 	d.mu.Unlock()
 	if h != 0 {
@@ -248,6 +255,9 @@ func (d *desktop) run(show bool) {
 	sizeInitialFrame(frame)
 	callback := syscall.NewCallback(func(h uintptr, msg uint32, wp, lp uintptr) uintptr {
 		switch msg {
+		case 0x2b1: // WM_WTSSESSION_CHANGE
+			d.signalPresenceChange()
+			return 0
 		case desktopShow:
 			d.show()
 			return 0
@@ -337,6 +347,11 @@ func (d *desktop) run(show bool) {
 	d.mu.Lock()
 	d.window = h
 	d.mu.Unlock()
+	if call(wtsapi32, "WTSRegisterSessionNotification", h, 0) == 0 {
+		log.Print("session notifications unavailable; presence uses 5-second checks")
+	} else {
+		defer call(wtsapi32, "WTSUnRegisterSessionNotification", h)
+	}
 	d.taskbar = uint32(call(user32, "RegisterWindowMessageW", uintptr(unsafe.Pointer(wide("TaskbarCreated")))))
 	n := d.icon()
 	if call(shell32, "Shell_NotifyIconW", 0, uintptr(unsafe.Pointer(&n))) == 0 {

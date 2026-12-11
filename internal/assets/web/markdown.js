@@ -19,7 +19,7 @@ function renderMarkdown(container,text){
   }
   const walker=document.createTreeWalker(container,NodeFilter.SHOW_TEXT);let node;
   const textNodes=[];while((node=walker.nextNode()))if(!node.parentElement.closest('code,pre'))textNodes.push(node);
-  for(const node of textNodes)node.nodeValue=emojify(node.nodeValue);
+  for(const node of textNodes)renderEmojiText(node);
   for(const li of container.querySelectorAll('li')){
     const node=(li.firstElementChild?.tagName==='P'?li.firstElementChild:li).firstChild;
     if(node?.nodeType!==Node.TEXT_NODE)continue;const match=node.nodeValue.match(/^\[([ xX])\]\s/);if(!match)continue;

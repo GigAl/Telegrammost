@@ -1,6 +1,7 @@
 package app
 
 import (
+	"syscall"
 	bundled "telegrammost/internal/assets"
 	"telegrammost/internal/domain"
 	native "telegrammost/internal/platform/desktop"
@@ -32,7 +33,12 @@ const maxAudioBytes = domain.MaxAudioBytes
 
 var assets = bundled.Files
 var wide = win.Wide
-var call = win.Call
+
+//go:uintptrescapes
+func call(d *syscall.LazyDLL, name string, args ...uintptr) uintptr {
+	return win.Call(d, name, args...)
+}
+
 var protectData = win.ProtectData
 var unprotectData = win.UnprotectData
 var setAutostart = win.SetAutostart

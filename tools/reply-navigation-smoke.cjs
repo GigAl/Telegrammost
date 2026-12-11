@@ -16,7 +16,10 @@ function release(id){released.add(id);const res=pending.get(id);if(res){res.setH
 
 const fixture=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');const p=url.pathname.replace('/api/v4/','');let data;
- if(/^files\/(above|below|after|edge)$/.test(p)){const id=p.split('/')[1];if(released.has(id)){res.setHeader('Content-Type','image/png');res.end(picture);}else pending.set(id,res);return;}
+ if(p==='posts'&&req.method==='POST'){
+ const chunks=[];for await(const chunk of req)chunks.push(chunk);const body=JSON.parse(Buffer.concat(chunks));
+ data={...body,id:'sent'+timeline.length,user_id:'me',create_at:Date.now()};timeline.push(data);
+ }else if(/^files\/(above|below|after|edge)$/.test(p)){const id=p.split('/')[1];if(released.has(id)){res.setHeader('Content-Type','image/png');res.end(picture);}else pending.set(id,res);return;}
  else if(p==='users/me')data=user;
  else if(p==='users/me/teams')data=[{id:'team1',display_name:'Тестовая команда'},{id:'team2',display_name:'Вторая команда'}];
  else if(p.endsWith('/channels/members'))data=rooms.map(c=>({channel_id:c.id,msg_count:0}));
@@ -47,7 +50,15 @@ async function stop(){if(child&&!child.killed){const done=new Promise(resolve=>c
  release('below');await page.waitForFunction(()=>document.querySelector('#post-p30 img')?.naturalWidth>0);await page.waitForTimeout(100);assert.ok(Math.abs(await centered())<3,'image below stole parent scroll');
  await page.evaluate(()=>renderLiveMessages(false,0));await page.waitForTimeout(100);assert.ok(Math.abs(await centered())<3,'live re-render lost parent anchor');
  await page.screenshot({path:path.join(process.env.TELEGRAMMOST_TEST_WORKSPACE||path.join(root,'..','Telegrammost-build'),'reply-parent-stable.png')});
- const box=await page.locator('#messages').boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,350);await page.waitForFunction(()=>postScrollAnchor===null);release('after');await page.waitForFunction(()=>document.querySelector('#post-p10 img')?.naturalWidth>0);assert.equal(await page.evaluate(()=>postScrollAnchor),null,'user scroll did not release anchor');
+ await page.locator('#message').fill('Отправка после перехода к старому сообщению');await page.locator('#send').click();
+ await page.locator('#post-sent60').waitFor();await page.waitForFunction(()=>postScrollAnchor===null&&mediaFollowBottom);
+ await page.waitForFunction(()=>{const b=document.getElementById('messages');return b.scrollHeight-b.scrollTop-b.clientHeight<5;});
+ release('after');await page.evaluate(()=>document.querySelectorAll('img.inline-media').forEach(img=>img.loading='eager'));await page.waitForFunction(()=>document.querySelector('#post-p10 img')?.naturalWidth>0);await page.waitForTimeout(100);
+ assert.ok(await page.locator('#messages').evaluate(b=>b.scrollHeight-b.scrollTop-b.clientHeight<5),'delayed image moved chat away from bottom after sending');
+ await page.evaluate(()=>focusPostMessage('p20'));
+ const box=await page.locator('#messages').boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,350);await page.waitForFunction(()=>postScrollAnchor===null);assert.equal(await page.evaluate(()=>mediaFollowBottom),false);
+ await page.locator('#message').fill('Отправка из прокрученной истории');await page.locator('#message').press('Enter');await page.locator('#post-sent61').waitFor();
+ await page.waitForFunction(()=>{const b=document.getElementById('messages');return mediaFollowBottom&&b.scrollHeight-b.scrollTop-b.clientHeight<5;});
  await page.locator('#post-p58 .reply-context').click();await page.waitForFunction(()=>postScrollAnchor?.id==='p56');release('edge');await page.waitForFunction(()=>document.querySelector('#post-p54 img')?.naturalWidth>0);await page.waitForTimeout(100);assert.equal(await page.locator('#post-p56.highlight').count(),1);assert.ok(await page.locator('#post-p56').evaluate(el=>{const r=el.getBoundingClientRect(),b=document.getElementById('messages').getBoundingClientRect();return r.top>=b.top-1&&r.bottom<=b.bottom+1;}),'near-bottom parent not visible');
  await page.locator('#post-p57 .reply-context').click();await page.waitForFunction(()=>postScrollAnchor?.id==='oldroot');await page.locator('#post-oldroot.highlight').waitFor();assert.ok(await page.locator('#post-oldroot').evaluate(el=>{const r=el.getBoundingClientRect(),b=document.getElementById('messages').getBoundingClientRect();return r.bottom>b.top&&r.top<b.bottom;}));
  await page.locator('.channel-row[data-channel-id="room2"] .channel').click();await page.waitForFunction(()=>current?.id==='room2');assert.equal(await page.evaluate(()=>postScrollAnchor),null);await page.waitForFunction(()=>{const b=document.getElementById('messages');return b.scrollHeight-b.scrollTop-b.clientHeight<5;});

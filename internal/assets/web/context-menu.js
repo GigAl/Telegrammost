@@ -1,9 +1,9 @@
 'use strict';
 let messageMenuTrigger=null,deleteTarget=null;
 const deletingMessages=new Set();
-function messageMenuItems(p){
+function messageMenuItems(p,selectedText=''){
   return [
-    {label:'Копировать',action:()=>copyMessage(p),disabled:!p.message},
+    {label:'Копировать',action:()=>copyMessage(p,selectedText),disabled:!selectedText&&!p.message},
     {label:'Удалить',action:()=>askDeleteMessage(p),disabled:p.user_id!==me.id||!!p.type,danger:true},
     {label:'Переслать',action:()=>openForward(p)},
     {label:'Ответить',action:()=>beginReply(p)},
@@ -18,9 +18,10 @@ function hideMessageMenu(restoreFocus=false){
   if(restoreFocus&&messageMenuTrigger?.isConnected)messageMenuTrigger.focus({preventScroll:true});messageMenuTrigger=null;
 }
 function showMessageMenu(p,x,y,trigger){
+  const selectedText=selectedMessageText(trigger);
   hideMessageMenu();if(!me||p.delete_at)return;
   const menu=$('message-context-menu');menu.replaceChildren();messageMenuTrigger=trigger;
-  for(const item of messageMenuItems(p)){
+  for(const item of messageMenuItems(p,selectedText)){
     if(item.separator){const hr=document.createElement('div');hr.className='context-separator';hr.setAttribute('role','separator');menu.append(hr);continue;}
     const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitem');button.className='context-item'+(item.danger?' danger':'');button.textContent=item.label;button.disabled=!!item.disabled;
     if(button.disabled&&item.danger)button.title='Удалять можно только свои сообщения';
@@ -30,6 +31,15 @@ function showMessageMenu(p,x,y,trigger){
   menu.style.left=Math.max(6,Math.min(x,innerWidth-bounds.width-6))+'px';
   menu.style.top=Math.max(6,Math.min(y,innerHeight-bounds.height-6))+'px';
   menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+}
+function selectedMessageText(row){
+  const selection=window.getSelection();
+  if(!selection||selection.isCollapsed||!selection.rangeCount)return '';
+  const body=row?.querySelector('.message-body');
+  if(!body)return '';
+  const range=selection.getRangeAt(0);
+  if(!body.contains(range.startContainer)||!body.contains(range.endContainer))return '';
+  return selection.toString();
 }
 function attachMessageMenu(row,p){
   row.tabIndex=0;row.setAttribute('aria-haspopup','menu');
@@ -48,11 +58,12 @@ $('message-context-menu').addEventListener('keydown',e=>{
 document.addEventListener('pointerdown',e=>{if(!$('message-context-menu').contains(e.target))hideMessageMenu();});
 document.addEventListener('scroll',e=>{if(!$('message-context-menu').contains(e.target))hideMessageMenu();},true);
 addEventListener('resize',()=>hideMessageMenu());addEventListener('blur',()=>hideMessageMenu());
-async function copyMessage(p){
+async function copyMessage(p,selectedText=''){
+  const text=selectedText||p.message||'';
   try{
-    try{await navigator.clipboard.writeText(p.message||'');}
+    try{await navigator.clipboard.writeText(text);}
     catch{
-      const input=document.createElement('textarea');input.className='clipboard-helper';input.value=p.message||'';input.readOnly=true;document.body.append(input);input.select();
+      const input=document.createElement('textarea');input.className='clipboard-helper';input.value=text;input.readOnly=true;document.body.append(input);input.select();
       try{if(!document.execCommand('copy'))throw Error('Не удалось записать в буфер обмена');}finally{input.remove();}
     }
     toast('Сообщение скопировано');

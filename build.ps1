@@ -4,10 +4,14 @@ param(
     [string]$Go = 'go',
     [string]$Node = 'node',
     [string]$Python = 'python',
+    [string]$Version = 'dev',
     [switch]$SkipTests,
     [switch]$Clean
 )
 $ErrorActionPreference = 'Stop'
+if ($Version -ne 'dev' -and $Version -notmatch '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$') {
+    throw 'Version must be dev or a version such as v1.2.3 or v1.2.3-beta.1.'
+}
 $sourceRoot = [IO.Path]::GetFullPath($PSScriptRoot)
 $outputRoot = [IO.Path]::GetFullPath($OutputDirectory)
 if ($outputRoot.Equals($sourceRoot, [StringComparison]::OrdinalIgnoreCase) -or $outputRoot.StartsWith($sourceRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
@@ -39,7 +43,7 @@ try {
     }
     & $Python tools/build_icon_resource.py internal/assets/web/app.ico $resource
     if ($LASTEXITCODE -ne 0) { throw 'Icon resource generation failed.' }
-    $buildArgs = @('build','-mod=vendor','-trimpath','-buildvcs=false','-ldflags','-H=windowsgui','-o',(Join-Path $outputRoot 'Telegrammost.exe'))
+    $buildArgs = @('build','-mod=vendor','-trimpath','-buildvcs=false','-ldflags',"-H=windowsgui -X telegrammost/internal/buildinfo.Version=$Version",'-o',(Join-Path $outputRoot 'Telegrammost.exe'))
     if ($Clean) { $buildArgs += '-a' }
     $buildArgs += './cmd/telegrammost'
     & $Go @buildArgs
@@ -51,6 +55,8 @@ try {
     $licenses = Join-Path $outputRoot 'licenses'
     New-Item -ItemType Directory -Force -Path $licenses | Out-Null
     $licenseFiles = @{
+        'internal\assets\web\vendor\Mattermost-Emoji-LICENSE.txt' = 'Mattermost-Emoji-LICENSE.txt'
+        'internal\assets\web\vendor\Mattermost-Emoji-NOTICE.txt' = 'Mattermost-Emoji-NOTICE.txt'
         'vendor\github.com\gorilla\websocket\LICENSE' = 'Gorilla-WebSocket-LICENSE.txt'
         'internal\assets\web\vendor\markdown-it-LICENSE.txt' = 'Markdown-it-LICENSE.txt'
         'internal\assets\native\WebView2-LICENSE.txt' = 'WebView2-LICENSE.txt'

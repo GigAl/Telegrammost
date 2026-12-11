@@ -35,7 +35,7 @@ type Desktop interface {
 	Command(uint32)
 	IsForeground() bool
 	Notify(string, string, bool)
-	NotifyIncoming(string, string, bool, string, string, string)
+	NotifyIncoming(string, string, bool, string, string, string, ...[]byte)
 	PendingTarget(string, string) domain.NoticeTarget
 	AcknowledgeNotice(uint64, string, string)
 }

@@ -15,11 +15,13 @@ import (
 	"sync"
 	"time"
 
+	"telegrammost/internal/buildinfo"
 	"telegrammost/internal/diagnostics"
 	"telegrammost/internal/platform/browser"
 	native "telegrammost/internal/platform/desktop"
 	"telegrammost/internal/ports"
 	"telegrammost/internal/transport"
+	"telegrammost/internal/updates"
 )
 
 type app struct {
@@ -38,6 +40,8 @@ type app struct {
 	live          *eventHub
 	authWake      chan struct{}
 	unreadWake    chan struct{}
+	mediaDisk     *mediaDiskCache
+	updates       *updates.Checker
 }
 
 func Run() {
@@ -92,6 +96,7 @@ func Run() {
 	defer uploadClient.CloseIdleConnections()
 	defer client.CloseIdleConnections()
 	a := &app{secret: hex.EncodeToString(key), host: l.Addr().String(), lastSeen: time.Now(), client: client, uploadClient: uploadClient}
+	a.updates = updates.New(client, buildinfo.Version)
 	a.live = newEventHub()
 	a.linkOpener = browser.New(func(err error) {
 		if err != nil {
@@ -102,6 +107,7 @@ func Run() {
 	a.authWake = make(chan struct{}, 1)
 	a.unreadWake = make(chan struct{}, 1)
 	a.store = newStorage(*dataDir)
+	a.mediaDisk = &mediaDiskCache{dir: filepath.Join(*dataDir, "media-cache")}
 	configDir := *dataDir
 	if !customProfile {
 		if exe, exeErr := os.Executable(); exeErr == nil {
@@ -152,6 +158,9 @@ func Run() {
 	mux.HandleFunc("/api/mm/", a.proxy)
 	mux.HandleFunc("/api/session", a.session)
 	mux.HandleFunc("/api/settings", a.settings)
+	mux.HandleFunc("/api/version", a.version)
+	mux.HandleFunc("/api/updates", a.checkUpdates)
+	mux.HandleFunc("/api/avatar", a.uploadAvatar)
 	mux.HandleFunc("/api/ui-state", a.uiState)
 	mux.HandleFunc("/api/background", a.background)
 	mux.HandleFunc("/api/logo", a.logoStatus)
@@ -180,8 +189,10 @@ func Run() {
 	}
 	monitorCtx, cancelMonitor := context.WithCancel(context.Background())
 	defer cancelMonitor()
+	go a.mediaDisk.run(monitorCtx)
 	go a.runRealtime(monitorCtx)
 	go a.runUnreadMonitor(monitorCtx)
+	go a.runPresenceMonitor(monitorCtx)
 	if err = server.Serve(l); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}

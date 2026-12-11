@@ -11,3 +11,25 @@ const other=vm.runInContext("messageMenuItems({id:'p2',user_id:'anna',message:'H
 assert.equal(other[1].disabled,true);assert.equal(other.at(-1).label,'Открепить');
 assert.equal(vm.runInContext("messageMenuItems({user_id:'me',message:'',type:'system'})[0].disabled",context),true);
 console.log('Message menu order, separator, deletion permissions and pin state passed');
+
+let copied;
+context.navigator={clipboard:{writeText:async text=>{copied=text;}}};
+context.toast=()=>{};
+context.errorText=String;
+const textNode={};
+const body={contains:node=>node===textNode};
+const row={querySelector:()=>body};
+context.window={getSelection:()=>({isCollapsed:false,rangeCount:1,getRangeAt:()=>({startContainer:textNode,endContainer:textNode}),toString:()=> 'часть текста'})};
+context.row=row;
+assert.equal(vm.runInContext('selectedMessageText(row)',context),'часть текста');
+context.window.getSelection=()=>({isCollapsed:true});
+assert.equal(vm.runInContext('selectedMessageText(row)',context),'');
+context.window.getSelection=()=>({isCollapsed:false,rangeCount:1,getRangeAt:()=>({startContainer:{},endContainer:{}}),toString:()=> 'чужой текст'});
+assert.equal(vm.runInContext('selectedMessageText(row)',context),'');
+(async()=>{
+ await vm.runInContext("copyMessage({message:'весь текст'},'часть')",context);
+ assert.equal(copied,'часть');
+ await vm.runInContext("copyMessage({message:'весь текст'})",context);
+ assert.equal(copied,'весь текст');
+ console.log('Selected text, full message and selection scope passed');
+})().catch(error=>{console.error(error);process.exitCode=1;});
