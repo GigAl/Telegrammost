@@ -17,10 +17,10 @@ func TestChatListPortablePersistenceAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	identity := "https://server\nme"
-	s.ChatListFor(identity, "room1", "pin")
-	s.ChatListFor(identity, "room2", "pin")
-	s.ChatListFor(identity, "room1", "pin")
-	state, err := s.ChatListFor(identity, "dm", "hide")
+	s.ChatListFor(identity, "room1", "pin", "")
+	s.ChatListFor(identity, "room2", "pin", "")
+	s.ChatListFor(identity, "room1", "pin", "")
+	state, err := s.ChatListFor(identity, "dm", "hide", "")
 	if err != nil || len(state.Pinned) != 2 || len(state.Hidden) != 1 {
 		t.Fatal(state, err)
 	}
@@ -33,23 +33,23 @@ func TestChatListPortablePersistenceAndIsolation(t *testing.T) {
 	if err = s.ConfigurePortable(config); err != nil {
 		t.Fatal(err)
 	}
-	state, err = s.ChatListFor(identity, "", "")
+	state, err = s.ChatListFor(identity, "", "", "")
 	if err != nil || len(state.Pinned) != 2 || len(state.Hidden) != 1 {
 		t.Fatal("pins/hidden lost during settings/UI writes", state, err)
 	}
-	other, _ := s.ChatListFor("https://other\nme", "", "")
+	other, _ := s.ChatListFor("https://other\nme", "", "", "")
 	if len(other.Pinned) != 0 || len(other.Hidden) != 0 {
 		t.Fatal("cross-server data leaked")
 	}
-	other, _ = s.ChatListFor("https://server\nother", "", "")
+	other, _ = s.ChatListFor("https://server\nother", "", "", "")
 	if len(other.Pinned) != 0 {
 		t.Fatal("cross-user pins leaked")
 	}
-	state, _ = s.ChatListFor(identity, "dm", "show")
+	state, _ = s.ChatListFor(identity, "dm", "show", "")
 	if len(state.Hidden) != 0 {
 		t.Fatal("unhide failed")
 	}
-	state, _ = s.ChatListFor(identity, "room1", "hide")
+	state, _ = s.ChatListFor(identity, "room1", "hide", "")
 	if len(state.Pinned) != 1 {
 		t.Fatal("hidden chat remained pinned")
 	}

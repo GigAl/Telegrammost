@@ -57,3 +57,35 @@ func TestRestoreActivatesOnFirstRequest(t *testing.T) {
 		t.Fatal("retry must stop after new user input")
 	}
 }
+
+func TestReadingRequiresVisibleUnminimizedForegroundWindow(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	instance := call(kernel32, "GetModuleHandleW", 0)
+	frame := call(user32, "CreateWindowExW", 0, uintptr(unsafe.Pointer(wide("STATIC"))), 0, 0x00cf0000, 50, 50, 240, 120, 0, 0, instance, 0)
+	if frame == 0 {
+		t.Fatal("test window unavailable")
+	}
+	defer call(user32, "DestroyWindow", frame)
+	d := &desktop{frame: frame}
+	if d.IsForeground() {
+		t.Fatal("initially hidden window must not permit reading")
+	}
+	call(user32, "ShowWindow", frame, 5)
+	activateFrame(frame)
+	if call(user32, "GetForegroundWindow") == frame {
+		if !d.IsForeground() {
+			t.Fatal("visible active window must permit reading")
+		}
+	} else {
+		t.Log("interactive foreground unavailable; checking hidden and minimized states")
+	}
+	call(user32, "ShowWindow", frame, 6)
+	if d.IsForeground() {
+		t.Fatal("minimized window must not permit reading")
+	}
+	call(user32, "ShowWindow", frame, 0)
+	if d.IsForeground() {
+		t.Fatal("window hidden to tray must not permit reading")
+	}
+}

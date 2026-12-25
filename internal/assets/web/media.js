@@ -46,11 +46,12 @@ async function attachmentURL(id,entry){
 }
 function renderAttachment(bubble,id,hint){
   const wrap=document.createElement('div');wrap.className='attachment-preview';
-  const download=document.createElement('button');download.className='file';download.textContent='↓ Скачать вложение';download.onclick=()=>downloadFile(id,download);wrap.append(download);bubble.append(wrap);
+  const download=document.createElement('button');download.className='file';download.textContent='↓ Скачать вложение';download.onclick=()=>downloadFile(id,download,hint);wrap.append(download);bubble.append(wrap);
   if(demo)return;
   const entry=attachmentEntry(id,hint);
   entry.info.then(async info=>{
     if(entry.invalid)return;
+    download.onclick=()=>downloadFile(id,download,info);
     download.textContent='↓ '+(info.name||'Скачать вложение');
     const image=inlineImage.test(info.mime_type),video=inlineVideo.test(info.mime_type);if(!image&&!video)return;
     if(info.size>200*1024*1024){const note=document.createElement('small');note.textContent='Большой файл: скачайте вложение';wrap.prepend(note);return;}

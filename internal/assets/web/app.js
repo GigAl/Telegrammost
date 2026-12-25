@@ -13,10 +13,27 @@ const initials=name=>(name||'?').replace(/[@#]/g,'').split(/[\s._-]+/).map(x=>x[
 const color=name=>palette[[...(name||'')].reduce((n,c)=>n+c.charCodeAt(0),0)%palette.length];
 function avatar(el,name,userID=null){el.replaceChildren(document.createTextNode(initials(name)));delete el.dataset.avatarKey;delete el.dataset.presenceUser;delete el.dataset.presence;el.style.background=color(name);if(typeof attachUserAvatar==='function')attachUserAvatar(el,userID,name);if(typeof attachPresence==='function')attachPresence(el,userID);}
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,5500);}
+// Fetch не сообщает, сколько байтов тела запроса передано локальному прокси.
+function uploadRequest(path,options,headers){
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST','/api/'+path);
+    headers.forEach((value,key)=>xhr.setRequestHeader(key,value));
+    xhr.upload.onprogress=e=>{if(e.lengthComputable&&e.total)options.onUpload(e.loaded/e.total);};
+    xhr.onerror=()=>reject(Error('Соединение прервано при загрузке файла'));
+    xhr.onabort=()=>reject(Error('Загрузка отменена'));
+    xhr.onload=()=>resolve(new Response(xhr.status===204?null:xhr.responseText,{status:xhr.status}));
+    const abort=()=>xhr.abort();
+    options.signal?.throwIfAborted();
+    options.signal?.addEventListener('abort',abort,{once:true});
+    xhr.onloadend=()=>options.signal?.removeEventListener('abort',abort);
+    xhr.send(options.body);
+  });
+}
 async function api(path,options={}) {
   const headers=new Headers(options.headers||{}); headers.set('X-App-Key',appKey);
   if(options.body && !(options.body instanceof FormData)&&!headers.has('Content-Type'))headers.set('Content-Type','application/json');
-  const res=await fetch('/api/'+path,{...options,headers});
+  const res=options.onUpload?await uploadRequest(path,options,headers):await fetch('/api/'+path,{...options,headers});
   if(!res.ok){let message=await res.text();try{message=JSON.parse(message).message||message;}catch{} if(res.status===413&&path==='mm/files')message='Сервер Mattermost или его прокси отклонил размер файла (HTTP 413). Увеличьте лимит вложений на сервере и лимит тела запроса прокси.'; if(res.status===401 && me && !demo){toast('Сессия истекла. Войдите снова.');reset();}const error=Error(message||'Ошибка '+res.status);error.status=res.status;throw error;}
   if(options.binary)return res;
   return res.status===204?null:res.json();
@@ -63,7 +80,7 @@ async function loadChannels(){
   renderChannels();if(typeof refreshPresence==='function')refreshPresence();
 }
 function renderChannels(){
-  const query=$('chat-search').value.toLowerCase();let list=channels.filter(c=>(!hiddenChats.has(c.id)||query||current?.id===c.id)&&(filter!=='direct'||c.type==='D'||c.type==='G')&&(chatView!=='unread'||c._unread>0)&&(chatView!=='favorites'||favorites.has(c.id))&&channelName(c).toLowerCase().includes(query));
+  const query=$('chat-search').value.toLowerCase();let list=channels.filter(c=>(!activeFolder||chatFolders.get(c.id)===activeFolder)&&(!hiddenChats.has(c.id)||query||current?.id===c.id)&&(filter!=='direct'||c.type==='D'||c.type==='G')&&(chatView!=='unread'||c._unread>0)&&(chatView!=='favorites'||favorites.has(c.id))&&channelName(c).toLowerCase().includes(query));
   list.sort((a,b)=>Number(pinnedChats.has(b.id))-Number(pinnedChats.has(a.id))||(b.last_post_at||0)-(a.last_post_at||0));$('channels').replaceChildren();$('channel-count').textContent=list.length;appendSavedMessagesShortcut();
   for(const c of list){const button=document.createElement('button');button.className='channel'+(current?.id===c.id?' active':'');
     const av=document.createElement('div');av.className='avatar';channelAvatar(av,c);
@@ -72,6 +89,7 @@ function renderChannels(){
   if(!list.length){const p=document.createElement('p');p.className='empty-channel-list';p.textContent=query?'Чаты не найдены':chatView==='unread'?'Нет непрочитанных сообщений':chatView==='favorites'?'Отметьте нужные чаты звёздочкой ☆':'Чаты не найдены';$('channels').append(p);}
 }
 async function selectChannel(c){
+  closeDiscussion();
 	resetMessageScroll();
   if(current?.id!==c.id)clearMediaCache();
   if(hiddenChats.has(c.id))revealChat(c.id);
@@ -155,23 +173,119 @@ function renderMessages(){
   if(typeof hideReactionTooltip==='function')hideReactionTooltip();
   if(typeof hideMessageMenu==='function')hideMessageMenu();
   const list=$('message-list');list.replaceChildren();let lastDay='';const query=$('message-search').value.toLowerCase();
+  const replyCounts=new Map();for(const p of posts.values())if(p.root_id&&!p.delete_at)replyCounts.set(p.root_id,(replyCounts.get(p.root_id)||0)+1);
   for(const id of order){const p=posts.get(id);if(!p||p.delete_at||(query&&!p.message.toLowerCase().includes(query)))continue;
     const day=new Date(p.create_at).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});if(day!==lastDay){const d=document.createElement('div');d.className='day';d.textContent=day;list.append(d);lastDay=day;}
     const own=p.user_id===me.id;const row=document.createElement('div');row.id='post-'+p.id;row.className='message-row'+(own?' own':'');attachMessageMenu(row,p);if(!own){const av=document.createElement('div');av.className='avatar';avatar(av,userName(p.user_id),p.user_id);row.append(av);}
     const bubble=document.createElement('div');bubble.className='bubble';if(!own){const name=document.createElement('div');name.className='author';name.textContent=userName(p.user_id);bubble.append(name);}
-    if(p.root_id){const context=document.createElement('button');context.type='button';context.className='reply-context';context.textContent=messagePreview(posts.get(p.root_id)?.message||'Исходное сообщение');context.title='Перейти к исходному сообщению';context.onclick=()=>jumpToPost(p.root_id);bubble.append(context);}
+    if(p.root_id){const parentID=discussionParentID(p);const context=document.createElement('button');context.type='button';context.className='reply-context';context.textContent=messagePreview(posts.get(parentID)?.message||discussion?.rows.get(parentID)?.message||'Исходное сообщение');context.title='Перейти к исходному сообщению';context.onclick=()=>jumpToPost(parentID);bubble.append(context);}
     const body=document.createElement('div');body.className='message-body';renderMarkdown(body,p.message||'');bubble.append(body);
     for(const fid of p.file_ids||[])renderAttachment(bubble,fid,p.metadata?.files?.find(f=>f.id===fid));
-    messageActions(bubble,p);const meta=document.createElement('div');meta.className='meta';const rb=document.createElement('button');rb.className='reply-button';rb.textContent='Ответить';rb.onclick=()=>{reply=p;$('reply-text').textContent=userName(p.user_id)+': '+messagePreview(p.message);$('reply-bar').hidden=false;$('message').focus();};const time=document.createElement('span');time.textContent=(p.edit_at?'изм. · ':'')+formatTime(p.create_at);meta.append(time);if(own)renderChecks(meta,p);bubble.append(meta);const group=document.createElement('div');group.className='message-bubble-group';group.append(bubble);const reactions=bubble.querySelector('.reactions');if(reactions)group.append(reactions);row.append(group);if(!own)appendQuickActions(row,p);list.append(row);
+    messageActions(bubble,p);const meta=document.createElement('div');meta.className='meta';const rb=document.createElement('button');rb.className='reply-button';rb.textContent='Ответить';rb.onclick=()=>{reply=p;$('reply-text').textContent=userName(p.user_id)+': '+messagePreview(p.message);$('reply-bar').hidden=false;$('message').focus();};const time=document.createElement('span');time.textContent=(p.edit_at?'изм. · ':'')+formatTime(p.create_at);meta.append(time);if(own)renderChecks(meta,p);appendDiscussionButton(bubble,p,replyCounts,meta);bubble.append(meta);const group=document.createElement('div');group.className='message-bubble-group';group.append(bubble);const reactions=bubble.querySelector('.reactions');if(reactions)group.append(reactions);row.append(group);if(!own)appendQuickActions(row,p);list.append(row);
   }
   if(!list.children.length){const p=document.createElement('div');p.className='day';p.textContent=query?'Ничего не найдено':'Здесь пока нет сообщений';list.append(p);}
 }
-async function downloadFile(id,button){if(demo){toast('Демонстрационное вложение');return;}button.disabled=true;try{const info=await mm('files/'+id+'/info');const res=await mm('files/'+id,{binary:true});const blob=await res.blob();const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=info.name||'attachment';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);}catch(e){toast(errorText(e));}finally{button.disabled=false;}}
-$('composer').onsubmit=async e=>{e.preventDefault();if(busy||!current)return;const text=$('message').value.trim();if(!text&&!files.length)return;const target=current,gen=generation,root=reply?(reply.root_id||reply.id):'',selected=[...files];busy=true;$('send').disabled=true;$('chat-status').textContent='Отправка…';
-  try{let ids=[];if(!demo&&selected.length){ids=await uploadAttachments(target.id,selected,(index,total)=>{$('chat-status').textContent='Загрузка файла '+index+' из '+total+'…';});}
-    let p;if(demo){p={id:'local'+Date.now(),channel_id:target.id,user_id:me.id,message:text,create_at:Date.now(),root_id:root,file_ids:selected.map((_,i)=>'demo'+i)};demoStore.get(target.id).push(p);}else p=await post('posts',{channel_id:target.id,message:text,root_id:root,file_ids:ids});
-    drafts.delete(target.id);attachmentDrafts.delete(target.id);if(gen===generation){resetMessageScroll();$('message').value='';$('message').style.height='auto';updateComposerPreview();reply=null;files=[];$('reply-bar').hidden=true;renderFiles();notePostChange(p.id);posts.set(p.id,p);order=[...posts.values()].sort((a,b)=>a.create_at-b.create_at).map(p=>p.id);renderMessages();$('messages').scrollTop=$('messages').scrollHeight;target._preview=text||'Вложение';target.last_post_at=p.create_at;renderChannels();}
-  }catch(e){toast('Не удалось отправить: '+errorText(e));}finally{busy=false;$('send').disabled=false;$('chat-status').textContent='';}
+function attachmentName(disposition){
+  const encoded=/filename\*\s*=\s*UTF-8''([^;]+)/i.exec(disposition);
+  if(encoded)try{return decodeURIComponent(encoded[1]);}catch{}
+  const match=/filename\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(disposition);
+  return match?.[1]||match?.[2]?.trim();
+}
+async function readAttachment(id,hint,forward=false){
+  const path='files/'+encodeURIComponent(id);
+  let info=hint||{};
+  if(!info.name||info.size==null){
+    try{info={...info,...await mm(path+'/info')};}
+    catch(e){
+      // На некоторых серверах доступен сам файл, но нет отдельного описания.
+      if(![403,404,405].includes(e.status))throw e;
+    }
+  }
+  if(forward){
+    const error=attachmentLimitError([info]);
+    if(error)throw Error(error);
+  }
+  let response;
+  try{response=await mm(path,{binary:true});}
+  catch(e){
+    if(e.status===403)throw Error('Сервер запретил скачивание файла (HTTP 403).');
+    if(e.status===404)throw Error('Файл недоступен на сервере (HTTP 404).');
+    throw e;
+  }
+  const name=info.name||attachmentName(response.headers.get('Content-Disposition'))||'Вложение';
+  let blob;
+  try{blob=await response.blob();}
+  catch{throw Error('Соединение прервано при получении файла «'+name+'»');}
+  if(Number.isSafeInteger(info.size)&&info.size!==blob.size){
+    throw Error('Размер файла «'+name+'» не совпадает с указанным на сервере. Повторите скачивание.');
+  }
+  return new File([blob],name,{type:info.mime_type||blob.type||'application/octet-stream'});
+}
+async function downloadFile(id,button,hint){
+  if(demo){toast('Демонстрационное вложение');return;}
+  const label=button.textContent;
+  button.disabled=true;
+  button.textContent='Скачивание…';
+  try{
+    const file=await readAttachment(id,hint);
+    const url=URL.createObjectURL(file);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=file.name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(e){toast('Не удалось скачать: '+errorText(e));}
+  finally{button.disabled=false;button.textContent=label;}
+}
+$('composer').onsubmit=async e=>{e.preventDefault();if(busy||!current)return;const text=$('message').value.trim();if(!text&&!files.length)return;const target=current,gen=generation,root=reply?(reply.root_id||reply.id):'',selected=[...files],replyProps=discussionReplyProps(reply);busy=true;$('send').disabled=true;
+  const progress=$('send-progress'),bar=$('send-bar'),percent=$('send-percent');
+  const cancel=$('cancel-upload');
+  const controller=new AbortController();
+  function hideUpload(){
+    progress.hidden=true;
+    cancel.hidden=true;
+    cancel.onclick=null;
+  }
+  try{
+    let ids=[];
+    if(!demo&&selected.length){
+      progress.hidden=false;
+      cancel.hidden=false;
+      cancel.onclick=()=>{
+        controller.abort();
+        attachmentDrafts.delete(target.id);
+        if(current?.id===target.id){
+          files=[];
+          renderFiles();
+        }
+      };
+      percent.textContent='0%';
+      bar.value=0;
+      $('chat-status').textContent='Подготовка файлов…';
+      ids=await uploadAttachments(target.id,selected,(index,total,fraction)=>{
+        bar.value=Math.floor(fraction*100);
+        percent.textContent=bar.value+'%';
+        progress.hidden=fraction===1;
+        $('chat-status').textContent=fraction===1
+          ?'Ожидаем подтверждение загрузки'
+          :'Загрузка файла '+index+' из '+total+'…';
+      },controller.signal);
+      controller.signal.throwIfAborted();
+      hideUpload();
+    }
+    $('chat-status').textContent='Отправка сообщения…';
+    let p;if(demo){p={id:'local'+Date.now(),channel_id:target.id,user_id:me.id,message:text,create_at:Date.now(),root_id:root,props:replyProps,file_ids:selected.map((_,i)=>'demo'+i)};demoStore.get(target.id).push(p);}else p=await post('posts',{channel_id:target.id,message:text,root_id:root,props:replyProps,file_ids:ids});
+    syncDiscussionPost(p);drafts.delete(target.id);attachmentDrafts.delete(target.id);if(gen===generation){resetMessageScroll();$('message').value='';$('message').style.height='auto';updateComposerPreview();reply=null;files=[];$('reply-bar').hidden=true;renderFiles();notePostChange(p.id);posts.set(p.id,p);order=[...posts.values()].sort((a,b)=>a.create_at-b.create_at).map(p=>p.id);renderMessages();$('messages').scrollTop=$('messages').scrollHeight;target._preview=text||'Вложение';target.last_post_at=p.create_at;renderChannels();}
+  }catch(e){
+    toast(controller.signal.aborted?'Загрузка остановлена. Сообщение не отправлено.':'Не удалось отправить: '+errorText(e));
+  }finally{
+    hideUpload();
+    busy=false;
+    $('send').disabled=false;
+    $('chat-status').textContent='';
+  }
 };
 $('message').onkeydown=e=>{if(formatShortcut(e)||emojiSuggestionKey(e)||mentionKey(e))return;if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('composer').requestSubmit();}};
 $('message').oninput=()=>{const el=$('message');el.style.height='auto';el.style.height=Math.min(el.scrollHeight,160)+'px';};
@@ -183,16 +297,22 @@ $('older').onclick=async()=>{try{await loadPosts(true);}catch(e){toast(errorText
 function updateChatSearch(){ $('clear-chat-search').hidden=!$('chat-search').value;renderChannels(); }
 $('chat-search').oninput=updateChatSearch;
 $('clear-chat-search').onclick=()=>{$('chat-search').value='';updateChatSearch();$('chat-search').focus();};
-$('team-select').onchange=async()=>{++generation;current=null;$('chat').hidden=true;$('empty').hidden=false;$('app').classList.remove('chat-open');saveViewState();try{await loadChannels();}catch(e){toast(errorText(e));}};
+$('team-select').onchange=async()=>{closeDiscussion();++generation;current=null;$('chat').hidden=true;$('empty').hidden=false;$('app').classList.remove('chat-open');saveViewState();try{await loadChannels();}catch(e){toast(errorText(e));}};
 $('all-filter').onclick=()=>setFilter('all');$('direct-filter').onclick=()=>setFilter('direct');
-function setFilter(f,persist=true){filter=f;$('all-filter').classList.toggle('selected',f==='all');$('direct-filter').classList.toggle('selected',f==='direct');updateChatView();renderChannels();if(persist)saveViewState();}
+function setFilter(f,persist=true,folder=''){
+  filter=f;
+  activeFolder=folder;
+  updateChatView();
+  renderChannels();
+  if(persist)saveViewState();
+}
 $('refresh').onclick=async()=>{try{await loadChannels();await loadPosts();}catch(e){toast(errorText(e));}};
 $('back').onclick=()=>$('app').classList.remove('chat-open');
 $('theme').onclick=()=>{document.body.classList.toggle('dark');localStorage.setItem('theme',document.body.classList.contains('dark')?'dark':'light');saveTheme();};
 $('search-toggle').onclick=()=>{$('message-search-bar').hidden=!$('message-search-bar').hidden;if(!$('message-search-bar').hidden)$('message-search').focus();};
 $('message-search').oninput=renderMessages;
 $('clear-search').onclick=()=>{$('message-search').value='';$('message-search-bar').hidden=true;renderMessages();};
-function reset(){clearCustomEmoji();resetUploadLimits();resetMessageScroll();clearSavedMessages();hideReactionTooltip();clearChatListSettings();resetViewSession();resetFormatting();clearAlerts();clearAdvanced();hideMentions();stopRealtime();clearAvatarCache();++generation;me=null;current=null;posts.clear();channels=[];teams=[];users.clear();drafts.clear();attachmentDrafts.clear();files=[];reply=null;demo=false;$('app').hidden=true;$('login-screen').hidden=false;$('people-dialog').close();$('chat').hidden=true;$('empty').hidden=false;$('app').classList.remove('chat-open');}
+function reset(){closeDiscussion();clearCustomEmoji();resetUploadLimits();resetMessageScroll();clearSavedMessages();hideReactionTooltip();clearChatListSettings();resetViewSession();resetFormatting();clearAlerts();clearAdvanced();hideMentions();stopRealtime();clearAvatarCache();++generation;me=null;current=null;posts.clear();channels=[];teams=[];users.clear();drafts.clear();attachmentDrafts.clear();files=[];reply=null;demo=false;$('app').hidden=true;$('login-screen').hidden=false;$('people-dialog').close();$('chat').hidden=true;$('empty').hidden=false;$('app').classList.remove('chat-open');}
 $('logout').onclick=async()=>{try{await api('logout',{method:'POST'});reset();}catch(e){toast(errorText(e));}};
 $('new-chat').onclick=()=>{$('people-dialog').showModal();$('people-search').focus();};
 $('close-people').onclick=()=>$('people-dialog').close();

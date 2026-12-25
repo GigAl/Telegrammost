@@ -61,3 +61,5 @@ var openExternalInHelper = win.OpenExternalURL
 
 var allowedMattermostRequest = transport.AllowedRequest
 var allowedPostDelete = transport.PostDeletePattern
+
+var allowedPostEdit = transport.PostEditPattern

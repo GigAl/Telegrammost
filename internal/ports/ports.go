@@ -25,7 +25,7 @@ type Repository interface {
 	NotificationPolicy(string, string, time.Time) (bool, bool)
 	ChannelNotifications(string, string, *bool) ([]string, error)
 	UIStateFor(string, *domain.UIState) (domain.UIState, error)
-	ChatListFor(string, string, string) (domain.ChatListPreferences, error)
+	ChatListFor(string, string, string, string) (domain.ChatListPreferences, error)
 	SaveCustomAudio([]byte) error
 	ReadCustomAudio() ([]byte, error)
 }

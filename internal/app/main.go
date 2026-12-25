@@ -182,7 +182,7 @@ func Run() {
 		fmt.Println("Telegrammost:", address)
 	}
 	if !*noBrowser {
-		a.desktop = native.New(address, a.store.Dir(), func() { _ = server.Shutdown(context.Background()) }, native.Config{Store: a.store, OpenExternal: a.openExternalLink, OnNotice: func() { a.live.publish(liveEvent{Type: "notification_click"}) }, OnVisibility: func(visible bool) {
+		a.desktop = native.New(address, a.store.Dir(), func() { _ = server.Shutdown(context.Background()) }, native.Config{Store: a.store, OnReply: a.replyFromPopup, OpenExternal: a.openExternalLink, OnNotice: func() { a.live.publish(liveEvent{Type: "notification_click"}) }, OnVisibility: func(visible bool) {
 			a.live.publish(liveEvent{Type: "desktop_visibility", Data: map[string]bool{"visible": visible}})
 		}})
 		go a.desktop.Run(!*background)

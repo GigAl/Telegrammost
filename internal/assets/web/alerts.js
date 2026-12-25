@@ -39,7 +39,7 @@ function renderQuietStatus(p){
   $('resume-sound').hidden=!!p.sound&&!(p.sound_muted_until===-1||p.sound_muted_until>Date.now());
 }
 async function resumeAlerts(kind){
-  try{const p=await api('quiet',{method:'POST',body:JSON.stringify({kind,minutes:0})});$('setting-notifications').checked=p.notifications;$('setting-sound').checked=p.sound;renderQuietStatus(p);}
-  catch(e){toast('Не удалось включить уведомления: '+errorText(e));}
+  try{const p=await api('quiet',{method:'POST',body:JSON.stringify({kind,minutes:0})});$('setting-'+kind).checked=p[kind];renderQuietStatus(p);}
+  catch(e){settingsError('Не удалось включить уведомления: '+errorText(e));}
 }
 $('resume-notifications').onclick=()=>resumeAlerts('notifications');$('resume-sound').onclick=()=>resumeAlerts('sound');

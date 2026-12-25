@@ -18,6 +18,11 @@ const desktopClass = "Telegrammost.NotificationWindow.v3"
 
 const (
 	desktopShow         = 0x8101
+	wmSysCommand        = 0x0112
+	systemCommandMask   = 0xfff0
+	scMinimize          = 0xf020
+	wmSize              = 0x0005
+	sizeMinimized       = 1
 	desktopHide         = 0x8102
 	desktopNotify       = 0x8103
 	desktopExit         = 0x8104
@@ -83,6 +88,10 @@ type desktop struct {
 	pendingNotice                                              *noticeTarget
 	noticeSequence                                             uint64
 	openExternal                                               func(string)
+	onReply                                                    func(string, string, string, string) error
+	popupReply, popupSend                                      uintptr
+	popupSending                                               bool
+	popupReplyError                                            error
 	onNotice                                                   func()
 	onVisibility                                               func(bool)
 	popup, popupTitle, popupBody, popupClose, popupFont        uintptr
@@ -144,7 +153,9 @@ func (d *desktop) isForeground() bool {
 	frame := d.frame
 	d.mu.Unlock()
 	foreground := call(user32, "GetForegroundWindow")
-	return frame != 0 && foreground == frame
+	return frame != 0 && foreground == frame &&
+		call(user32, "IsWindowVisible", frame) != 0 &&
+		call(user32, "IsIconic", frame) == 0
 }
 
 func (d *desktop) notify(title, body string, sound bool) {
@@ -210,16 +221,37 @@ func (d *desktop) run(show bool) {
 	instance := call(kernel32, "GetModuleHandleW", 0)
 	// WebView2 is created directly inside this native frame. No SetParent,
 	// foreign browser window or competing DPI coordinate space is involved.
+	minimizedOnTaskbar := false
 	frameProc := syscall.NewCallback(func(h uintptr, msg uint32, wp, lp uintptr) uintptr {
 		switch msg {
 		case 0x10:
 			d.hide()
 			return 0 // WM_CLOSE
-		case 0x5: // WM_SIZE
-			if wp == 1 {
+		case wmSysCommand:
+			// Панель задач и кнопка «Свернуть» передают команду до смены состояния окна.
+			if wp&systemCommandMask == scMinimize && !d.minimizeToTaskbar() {
 				d.hide()
-			} else {
-				d.layoutBrowser()
+				return 0
+			}
+		case wmSize:
+			if wp == sizeMinimized {
+				if !d.minimizeToTaskbar() {
+					d.hide()
+					return 0
+				}
+				d.cancelRestoreRetry()
+				minimizedOnTaskbar = true
+				if d.onVisibility != nil {
+					d.onVisibility(false)
+				}
+				return 0
+			}
+			d.layoutBrowser()
+			if minimizedOnTaskbar {
+				minimizedOnTaskbar = false
+				if d.onVisibility != nil {
+					d.onVisibility(true)
+				}
 			}
 			return 0
 		case 0x7:
@@ -419,6 +451,10 @@ func (d *desktop) show() {
 		d.onVisibility(true)
 	}
 	log.Print("desktop restored")
+}
+
+func (d *desktop) minimizeToTaskbar() bool {
+	return d.store != nil && d.store.Preferences().MinimizeToTaskbar
 }
 
 func (d *desktop) hide() {

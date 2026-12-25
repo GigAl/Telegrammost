@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -49,7 +50,35 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.Method == http.MethodPut {
+	if r.Method == http.MethodPut && allowedPostEdit.MatchString(path) {
+		c := a.credentials()
+		var message mmPost
+		if c.base != base || c.token != token {
+			http.Error(w, "Session changed", 403)
+			return
+		}
+		if err := a.fetchMM(r.Context(), base, token, strings.TrimSuffix(path, "/patch"), &message); err != nil {
+			fail(w, err)
+			return
+		}
+		if message.UserID != c.user || message.Type != "" || message.Deleted != 0 || !a.currentCredentials(c) {
+			http.Error(w, "Only your own messages can be edited", 403)
+			return
+		}
+		var patch struct {
+			Message string `json:"message"`
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&patch) != nil || strings.TrimSpace(patch.Message) == "" {
+			http.Error(w, "Invalid message", 400)
+			return
+		}
+		body, _ := json.Marshal(patch)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		r.ContentLength = int64(len(body))
+	}
+	if r.Method == http.MethodPut && !allowedPostEdit.MatchString(path) {
 		a.mu.RLock()
 		ownProfile := path == "users/"+a.userID+"/patch"
 		a.mu.RUnlock()
@@ -111,7 +140,8 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 	// Stream the body directly; do not buffer large attachments in Go memory.
 	client := a.client
-	if upload && a.uploadClient != nil {
+	download := r.Method == http.MethodGet && strings.HasPrefix(path, "files/") && !strings.HasSuffix(path, "/info")
+	if (upload || download) && a.uploadClient != nil {
 		client = a.uploadClient
 	}
 	res, err := client.Do(req)
@@ -127,6 +157,10 @@ func (a *app) proxy(w http.ResponseWriter, r *http.Request) {
 	defer res.Body.Close()
 	if path == "channels/members/me/view" && res.StatusCode >= 200 && res.StatusCode < 300 {
 		a.requestUnreadRefresh()
+	}
+	if download && res.StatusCode == http.StatusOK && res.ContentLength >= 0 {
+		// WebView распознаёт обрыв передачи по несовпадению длины ответа.
+		w.Header().Set("Content-Length", strconv.FormatInt(res.ContentLength, 10))
 	}
 	if cacheKey != "" {
 		a.mediaDisk.copy(w, res, cacheKey, path)

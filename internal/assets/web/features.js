@@ -3,7 +3,15 @@
 const emojiNames = Object.fromEntries((typeof mattermostEmojiData==='undefined'?[]:mattermostEmojiData).flatMap(e=>e[1].map(name=>[name,e[2]])));
 function updateChatView(){
   document.querySelectorAll('[data-chat-view]').forEach(b=>{const active=b.dataset.chatView===chatView;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
-  $('list-label').textContent=(chatView==='unread'?'НОВЫЕ СООБЩЕНИЯ':chatView==='favorites'?'ИЗБРАННЫЕ':filter==='direct'?'ЛИЧНЫЕ СООБЩЕНИЯ':'ВСЕ ЧАТЫ');
+  for(const button of $('chat-navigation').querySelectorAll('button')){
+    const selected=activeFolder?button.dataset.folder===activeFolder:button.id===filter+'-filter';
+    button.classList.toggle('selected',selected);
+    button.setAttribute('aria-pressed',String(selected));
+  }
+  const label=$('list-label');
+  label.textContent=activeFolder||(chatView==='unread'?'НОВЫЕ СООБЩЕНИЯ':chatView==='favorites'?'ИЗБРАННЫЕ':
+    filter==='direct'?'ЛИЧНЫЕ СООБЩЕНИЯ':'ВСЕ ЧАТЫ');
+  label.title=activeFolder;
 }
 document.querySelectorAll('[data-chat-view]').forEach(b=>b.onclick=()=>{chatView=b.dataset.chatView;updateChatView();renderChannels();saveViewState();});
 async function toggleFavorite(c){
@@ -17,7 +25,8 @@ async function markChannelRead(c){
   if(nativeAppVisible===false||document.hidden||!document.hasFocus()||markingRead.has(c.id))return;markingRead.add(c.id);const gen=generation;
   try{
     if(!demo){const result=await post('channels/members/me/view',{channel_id:c.id});if(result?.marked===false)return;}
-    if(gen!==generation)return;
+    // The window may have been hidden while the server handled the request.
+    if(gen!==generation||nativeAppVisible===false||document.hidden||!document.hasFocus())return;
     readCounts.set(c.id,Math.max(readCounts.get(c.id)||0,c.total_msg_count||0));c._unread=0;const live=channels.find(x=>x.id===c.id);if(live)live._unread=0;renderChannels();
   }finally{markingRead.delete(c.id);}
 }
@@ -141,7 +150,17 @@ async function sendForward(channel) {
     let fileIDs=[];
     if(!demo&&source.file_ids?.length) {
       await loadUploadLimits();
-      for(const id of source.file_ids){const info=await mm('files/'+id+'/info');const error=attachmentLimitError([{name:info.name||'Вложение',size:info.size||0}]);if(error)throw Error(error);const res=await mm('files/'+id,{binary:true});const blob=await res.blob();const file=new File([blob],info.name||'attachment',{type:blob.type});fileIDs.push(...await uploadAttachments(channel.id,[file]));}
+      for(const [index,id] of source.file_ids.entries()){
+        const position=(index+1)+' из '+source.file_ids.length;
+        $('forward-status').textContent='Скачивание файла '+position+'…';
+        const hint=source.metadata?.files?.find(file=>file.id===id);
+        const file=await readAttachment(id,hint,true);
+        const uploaded=await uploadAttachments(channel.id,[file],(_,total,fraction)=>{
+          $('forward-status').textContent='Пересылка файла '+position+' · '+Math.floor(fraction*100)+'%';
+        });
+        fileIDs.push(...uploaded);
+      }
+      $('forward-status').textContent='Публикация сообщения…';
     }
     if(demo){const p={id:'forward'+Date.now(),channel_id:channel.id,user_id:me.id,message,create_at:Date.now(),file_ids:[]};demoStore.get(channel.id).push(p);}
     else await post('posts',{channel_id:channel.id,message,file_ids:fileIDs});
@@ -153,24 +172,6 @@ $('forward-search').oninput=renderForwardChannels;$('forward-close').onclick=()=
 $('forward-dialog').addEventListener('cancel',e=>{if(forwardBusy)e.preventDefault();});
 
 $('tray-hide').onclick=async()=>{try{await api('desktop/hide',{method:'POST'});}catch(e){toast(errorText(e));}};
-$('settings-open').onclick=async()=>{
-  try {
-    const s=await api('settings');for(const key of ['notifications','sound','autostart','auto-login'])$('setting-'+key).checked=s[key.replace('-','_')];
-    fillAppearanceSettings(s);fillSoundSettings(s);renderQuietStatus(s);if(!avatarUploading){$('setting-avatar-file').value='';$('setting-avatar-status').textContent='';}$('settings-dialog').showModal();loadUpdateVersion();
-  }catch(e){toast(errorText(e));}
-};
-$('settings-close').onclick=()=>$('settings-dialog').close();
-$('app-quit').onclick=async()=>{try{await api('desktop/quit',{method:'POST'});}catch(e){toast(errorText(e));}};
-$('settings-form').onsubmit=async e=>{
-  e.preventDefault();const b=e.submitter;b.disabled=true;
-  try {
-    const soundFields=await saveSoundFile();
-    const savedSettings=await api('settings',{method:'POST',body:JSON.stringify({...soundFields,chat_row_height:Number($('setting-row-height').value),font_size:Number($('setting-font-size').value),notifications:$('setting-notifications').checked,sound:$('setting-sound').checked,autostart:$('setting-autostart').checked,auto_login:$('setting-auto-login').checked})});
-    applyAppearance(savedSettings);$('remember').checked=$('setting-auto-login').checked;$('settings-dialog').close();toast('Настройки сохранены');
-  }catch(e){toast(errorText(e));}finally{b.disabled=false;}
-};
-$('test-notification').onclick=async()=>{try{await api('desktop/test-notification',{method:'POST'});}catch(e){toast(errorText(e));}};
-
 async function signalActivity() {
   if(!me||demo)return;
   try{await api('desktop/active',{method:'POST',body:JSON.stringify({channel:current?.id||'',focused:document.hasFocus()&&!document.hidden})});}catch{}
@@ -217,7 +218,8 @@ async function openNotificationTarget(target){
 function resumeChatUpdates(){
   signalActivity();
   if(!me||demo||document.hidden||!document.hasFocus())return;
-  nativeAppVisible=true;requestLiveRefresh(true);refreshPresence(true);checkClickedNotification();
+  if(nativeAppVisible===false)return;
+  requestLiveRefresh(true);refreshPresence(true);checkClickedNotification();
 }
 addEventListener('focus',resumeChatUpdates);addEventListener('blur',signalActivity);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)signalActivity();else resumeChatUpdates();});
@@ -228,26 +230,4 @@ async function restoreSession() {
     const saved=await api('session');
     if(saved.authenticated&&!me){demo=false;me=saved.user;users.set(me.id,me);$('server').value=saved.server;await start();}
   }catch(e){$('login-error').textContent='Автовход недоступен: '+errorText(e);}
-}
-
-let savedSoundName='';
-function fillSoundSettings(settings){
-  savedSoundName=settings.custom_sound_name||'';
-  $('setting-sound-source').value=settings.sound_source||'builtin';
-  $('setting-sound-file').value='';updateSoundFields();
-}
-function updateSoundFields(){
-  $('custom-sound-fields').hidden=$('setting-sound-source').value!=='file';
-  $('custom-sound-name').textContent=savedSoundName?'Сохранён: '+savedSoundName:'Файл пока не выбран';
-}
-$('setting-sound-source').onchange=updateSoundFields;
-async function saveSoundFile(){
-  const source=$('setting-sound-source').value;
-  const file=$('setting-sound-file').files?.[0];
-  if(source==='file'&&file){
-    if(file.size>2*1024*1024)throw Error('Размер звука — не более 2 МБ');
-    await api('sound-file',{method:'POST',body:await file.arrayBuffer(),headers:{'Content-Type':'audio/wav'}});
-    savedSoundName=file.name;
-  }
-  return {sound_source:source,custom_sound_name:savedSoundName};
 }

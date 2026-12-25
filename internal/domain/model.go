@@ -18,6 +18,7 @@ type Preferences struct {
 	Notifications           bool   `json:"notifications"`
 	Sound                   bool   `json:"sound"`
 	AutoLogin               bool   `json:"auto_login"`
+	MinimizeToTaskbar       bool   `json:"minimize_to_taskbar"`
 	Autostart               bool   `json:"autostart"`
 	NotificationsMutedUntil int64  `json:"notifications_muted_until"`
 	SoundMutedUntil         int64  `json:"sound_muted_until"`
@@ -37,8 +38,9 @@ type UIState struct {
 }
 
 type ChatListPreferences struct {
-	Pinned []string `json:"pinned"`
-	Hidden []string `json:"hidden"`
+	Pinned  []string          `json:"pinned"`
+	Hidden  []string          `json:"hidden"`
+	Folders map[string]string `json:"folders,omitempty"`
 }
 
 type Channel struct {

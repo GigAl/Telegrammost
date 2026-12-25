@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -101,6 +102,7 @@ func (s *Repository) SaveSettings(p preferences) error {
 	next.Notifications = p.Notifications
 	next.AutoLogin = p.AutoLogin
 	next.Autostart = p.Autostart
+	next.MinimizeToTaskbar = p.MinimizeToTaskbar
 	next.ChatRowHeight = p.ChatRowHeight
 	next.FontSize = p.FontSize
 	next.Theme = p.Theme
@@ -347,7 +349,7 @@ func withoutChat(list []string, id string) []string {
 	return out
 }
 
-func (s *Repository) ChatListFor(identity, channel, action string) (chatListPreferences, error) {
+func (s *Repository) ChatListFor(identity, channel, action, folder string) (chatListPreferences, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.chatLists == nil {
@@ -357,6 +359,16 @@ func (s *Repository) ChatListFor(identity, channel, action string) (chatListPref
 	next := old
 	if channel != "" {
 		switch action {
+		case "folder":
+			next.Folders = maps.Clone(old.Folders)
+			if folder == "" {
+				delete(next.Folders, channel)
+			} else {
+				if next.Folders == nil {
+					next.Folders = make(map[string]string)
+				}
+				next.Folders[channel] = folder
+			}
 		case "pin":
 			next.Pinned = append(withoutChat(old.Pinned, channel), channel)
 		case "unpin":
@@ -488,5 +500,8 @@ func (s *Repository) portableUIState(identity string, next *uiState) (uiState, e
 }
 
 func cloneChatList(v chatListPreferences) chatListPreferences {
-	return chatListPreferences{Pinned: append([]string(nil), v.Pinned...), Hidden: append([]string(nil), v.Hidden...)}
+	v.Folders = maps.Clone(v.Folders)
+	v.Pinned = append([]string(nil), v.Pinned...)
+	v.Hidden = append([]string(nil), v.Hidden...)
+	return v
 }

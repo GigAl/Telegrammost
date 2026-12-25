@@ -43,6 +43,7 @@ type Desktop = desktop
 type Config struct {
 	Store        ports.Repository
 	OpenExternal func(string)
+	OnReply      func(identity, channel, postID, text string) error
 	OnNotice     func()
 	OnVisibility func(bool)
 }
@@ -52,6 +53,7 @@ func New(address, profile string, quit func(), config Config) *Desktop {
 	d.store = config.Store
 	d.openExternal = config.OpenExternal
 	d.onNotice = config.OnNotice
+	d.onReply = config.OnReply
 	d.onVisibility = config.OnVisibility
 	return d
 }

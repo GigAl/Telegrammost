@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoginAndProxy(t *testing.T) {
@@ -140,5 +142,33 @@ func TestProxyDoesNotFollowRedirect(t *testing.T) {
 	a.proxy(w, httptest.NewRequest("GET", "/api/mm/posts/abc123", nil))
 	if w.Code != 302 || leaked {
 		t.Fatal("upstream redirect must not forward credentials")
+	}
+}
+
+// Для скачивания действует таймаут передачи файлов, а WebView получает исходный размер.
+func TestProxy_DownloadPreservesFileLength(t *testing.T) {
+	// Arrange
+	const content = "test data only"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment; filename=test.exe")
+		_, _ = io.WriteString(w, content)
+	}))
+	defer server.Close()
+	ordinary := server.Client()
+	ordinary.Timeout = time.Nanosecond
+	a := &app{base: server.URL, token: "test-token", client: ordinary, uploadClient: &http.Client{}}
+	w := httptest.NewRecorder()
+
+	// Act
+	a.proxy(w, httptest.NewRequest(http.MethodGet, "/api/mm/files/file", nil))
+
+	// Assert
+	if w.Code != http.StatusOK || w.Body.String() != content ||
+		w.Header().Get("Content-Length") != strconv.Itoa(len(content)) {
+		t.Fatalf("Не удалось получить вложение целиком: %d %v", w.Code, w.Header())
+	}
+	if w.Header().Get("Content-Disposition") != "attachment; filename=test.exe" {
+		t.Fatal("Потеряно имя файла")
 	}
 }

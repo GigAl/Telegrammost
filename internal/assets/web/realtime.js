@@ -104,6 +104,7 @@ async function applyLiveEvent(event,epoch){
   }
   if(['posted','post_edited','post_deleted'].includes(event.type)){
     const p=event.data?.post;if(!p?.id)return;
+    syncDiscussionPost(event.type==='post_deleted'?{...p,delete_at:p.delete_at||Date.now()}:p);
     if(!users.has(p.user_id))hydrate([p.user_id]).then(()=>{if(epoch===streamEpoch){renderChannels();if(current?.id===(p.channel_id||event.channel_id)){const box=$('messages');renderLiveMessages(box.scrollHeight-box.scrollTop-box.clientHeight<100,box.scrollTop);}}}).catch(()=>{});
     if(event.type==='posted'&&hiddenChats.has(p.channel_id||event.channel_id))revealChat(p.channel_id||event.channel_id);
     const c=channels.find(c=>c.id===(p.channel_id||event.channel_id));

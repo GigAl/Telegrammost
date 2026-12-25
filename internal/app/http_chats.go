@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 )
 
 func (a *app) chatList(w http.ResponseWriter, r *http.Request) {
@@ -17,19 +19,35 @@ func (a *app) chatList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Channel string `json:"channel_id"`
-		Action  string `json:"action"`
+		Channel string  `json:"channel_id"`
+		Folder  *string `json:"folder"`
+		Action  string  `json:"action"`
 	}
+	var folder string
 	if r.Method == "POST" {
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input); err != nil || !channelIDPattern.MatchString(input.Channel) || (input.Action != "pin" && input.Action != "unpin" && input.Action != "hide" && input.Action != "show") {
-			http.Error(w, "Invalid chat action", 400)
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input); err != nil ||
+			!channelIDPattern.MatchString(input.Channel) {
+			http.Error(w, "Некорректный запрос", http.StatusBadRequest)
+			return
+		}
+		switch input.Action {
+		case "folder":
+			const maxFolderLength = 48
+			if input.Folder == nil || utf8.RuneCountInString(*input.Folder) > maxFolderLength {
+				http.Error(w, "Некорректное название папки", http.StatusBadRequest)
+				return
+			}
+			folder = strings.TrimSpace(*input.Folder)
+		case "pin", "unpin", "hide", "show":
+		default:
+			http.Error(w, "Неизвестное действие с чатом", http.StatusBadRequest)
 			return
 		}
 	} else if r.Method != "GET" {
 		http.Error(w, "Method not allowed", 405)
 		return
 	}
-	state, err := a.store.ChatListFor(c.base+"\n"+c.user, input.Channel, input.Action)
+	state, err := a.store.ChatListFor(c.base+"\n"+c.user, input.Channel, input.Action, folder)
 	if err != nil {
 		fail(w, err)
 		return

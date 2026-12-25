@@ -1,18 +1,64 @@
 'use strict';
+let chatFolders=new Map(),activeFolder='';
+function updateFolders(folders){
+  chatFolders=folders;
+  const names=[...new Set(folders.values())].sort((a,b)=>a.localeCompare(b,'ru'));
+  const rail=$('folder-rail');
+  rail.replaceChildren(...names.map(name=>{
+    const button=$('folder-button').content.firstElementChild.cloneNode(true);
+    button.dataset.folder=name;
+    button.title=name;
+    button.querySelector('small').textContent=name;
+    button.onclick=()=>{
+      chatView='all';
+      $('chat-search').value='';
+      $('clear-chat-search').hidden=true;
+      setFilter('all',true,name);
+    };
+    return button;
+  }));
+  $('folder-options').replaceChildren(...names.map(name=>new Option(name,name)));
+  if(!names.includes(activeFolder))activeFolder='';
+  updateChatView();
+}
+function chooseFolder(chat){
+  const dialog=$('folder-dialog'),input=$('folder-name');
+  input.value=chatFolders.get(chat.id)||'';
+  $('folder-clear').hidden=!input.value;
+  $('folder-cancel').onclick=()=>dialog.close();
+  async function save(name){
+    dialog.close();
+    await changeChatList(chat.id,'folder',name);
+  }
+  $('folder-clear').onclick=()=>save('');
+  $('folder-form').onsubmit=e=>{
+    e.preventDefault();
+    if(input.value.trim())save(input.value.trim());
+    else input.focus();
+  };
+  dialog.showModal();
+  input.select();
+}
 const revealingChats=new Set();
 let pinnedChats=new Set(),hiddenChats=new Set(),chatListVersion=0,chatListPending=0,chatListQueue=Promise.resolve(),chatMenuTrigger=null,removeChatTarget=null,leavingChat=false;
-function clearChatListSettings(){chatListVersion++;revealingChats.clear();pinnedChats.clear();hiddenChats.clear();hideChatMenu();$('remove-chat-dialog').close();removeChatTarget=null;}
+function clearChatListSettings(){chatListVersion++;activeFolder="";updateFolders(new Map());$("folder-dialog").close();revealingChats.clear();pinnedChats.clear();hiddenChats.clear();hideChatMenu();$('remove-chat-dialog').close();removeChatTarget=null;}
 async function loadChatListSettings(){
   clearChatListSettings();if(demo)return;const version=chatListVersion;
-  try{const state=await api('chat-list');if(version===chatListVersion){pinnedChats=new Set(state.pinned||[]);hiddenChats=new Set(state.hidden||[]);}}
+  try{const state=await api('chat-list');if(version===chatListVersion){pinnedChats=new Set(state.pinned||[]);hiddenChats=new Set(state.hidden||[]);updateFolders(new Map(Object.entries(state.folders||{})));}}
   catch(e){toast('Не удалось загрузить закреплённые чаты: '+errorText(e));}
 }
-function changeChatList(id,action){
+function changeChatList(id,action,folder){
   const version=chatListVersion;chatListPending++;
   const work=chatListQueue.then(async()=>{
     if(version!==chatListVersion||!me)return;
-    if(demo){if(action==='pin')pinnedChats.add(id);if(action==='unpin'||action==='hide')pinnedChats.delete(id);if(action==='hide')hiddenChats.add(id);if(action==='show')hiddenChats.delete(id);}
-    else{const state=await api('chat-list',{method:'POST',body:JSON.stringify({channel_id:id,action})});if(version!==chatListVersion)return;pinnedChats=new Set(state.pinned||[]);hiddenChats=new Set(state.hidden||[]);}
+    if(demo){
+      if(action==='folder'){
+        if(folder)chatFolders.set(id,folder);
+        else chatFolders.delete(id);
+        updateFolders(chatFolders);
+      }
+      if(action==='pin')pinnedChats.add(id);if(action==='unpin'||action==='hide')pinnedChats.delete(id);if(action==='hide')hiddenChats.add(id);if(action==='show')hiddenChats.delete(id);}
+    else{const state=await api('chat-list',{method:'POST',body:JSON.stringify({channel_id:id,action,folder})});if(version!==chatListVersion)return;pinnedChats=new Set(state.pinned||[]);hiddenChats=new Set(state.hidden||[]);updateFolders(new Map(Object.entries(state.folders||{})));}
     renderChannels();return true;
   }).catch(e=>{if(version===chatListVersion)toast('Не удалось сохранить список чатов: '+errorText(e));return false;}).finally(()=>{chatListPending--;});
   chatListQueue=work;return work;
@@ -25,11 +71,12 @@ function chatPinIcon(){const svg=document.createElementNS('http://www.w3.org/200
 function chatMenuItems(c){
   const pending=chatListPending>0||leavingChat;
   return [
-    {label:pinnedChats.has(c.id)?'Открепить из списка':'Закрепить в списке',action:()=>changeChatList(c.id,pinnedChats.has(c.id)?'unpin':'pin'),disabled:pending},
-    {label:favorites.has(c.id)?'Убрать из избранного':'В избранное',action:()=>toggleFavorite(c),disabled:favoriteSaving},
-    {label:channelNotificationsDisabled(c.id)?'Включить уведомления':'Отключить уведомления',action:()=>toggleChatNotifications(c),disabled:alertSaving},
+    {label:pinnedChats.has(c.id)?'Открепить из списка':'Закрепить в списке',icon:pinnedChats.has(c.id)?'unpin':'pin',action:()=>changeChatList(c.id,pinnedChats.has(c.id)?'unpin':'pin'),disabled:pending},
+    {label:favorites.has(c.id)?'Убрать из избранного':'В избранное',icon:favorites.has(c.id)?'starRemove':'star',action:()=>toggleFavorite(c),disabled:favoriteSaving},
+    {label:'Папка чата…',icon:'folder',action:()=>chooseFolder(c),disabled:pending},
+    {label:channelNotificationsDisabled(c.id)?'Включить уведомления':'Отключить уведомления',icon:channelNotificationsDisabled(c.id)?'bell':'bellOff',action:()=>toggleChatNotifications(c),disabled:alertSaving},
     {separator:true},
-    {label:['D','G'].includes(c.type)?'Убрать из списка':'Покинуть канал',danger:true,action:()=>askRemoveChat(c),disabled:pending||busy&&current?.id===c.id}
+    {label:['D','G'].includes(c.type)?'Убрать из списка':'Покинуть канал',icon:['D','G'].includes(c.type)?'archive':'leave',danger:true,action:()=>askRemoveChat(c),disabled:pending||busy&&current?.id===c.id}
   ];
 }
 function hideChatMenu(restore=false){const menu=$('chat-context-menu');if(menu)menu.hidden=true;if(restore&&chatMenuTrigger?.isConnected)chatMenuTrigger.focus({preventScroll:true});chatMenuTrigger=null;}
@@ -38,7 +85,7 @@ function showChatMenu(c,x,y,trigger){
   for(const item of chatMenuItems(c)){
     const node=document.createElement(item.separator?'div':'button');
     if(item.separator){node.className='context-separator';node.setAttribute('role','separator');}
-    else{node.type='button';node.className='context-item'+(item.danger?' danger':'');node.setAttribute('role','menuitem');node.textContent=item.label;node.disabled=!!item.disabled;node.onclick=()=>{hideChatMenu();item.action();};}
+    else{node.type='button';node.className='context-item'+(item.danger?' danger':'');node.setAttribute('role','menuitem');fillContextMenuItem(node,item);node.disabled=!!item.disabled;node.onclick=()=>{hideChatMenu();item.action();};}
     menu.append(node);
   }
   menu.hidden=false;const r=menu.getBoundingClientRect();menu.style.left=Math.max(6,Math.min(x,innerWidth-r.width-6))+'px';menu.style.top=Math.max(6,Math.min(y,innerHeight-r.height-6))+'px';menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
@@ -57,6 +104,7 @@ function askRemoveChat(c){
 }
 function closeRemovedChat(c){
   if(current?.id!==c.id)return;drafts.set(c.id,$('message').value);if(files.length)attachmentDrafts.set(c.id,[...files]);
+  closeDiscussion();
   ++generation;current=null;posts.clear();order=[];files=[];reply=null;resetFormatting();hideMentions();renderFiles();$('chat').hidden=true;$('empty').hidden=false;$('app').classList.remove('chat-open');saveViewState();signalActivity();
 }
 $('remove-chat-cancel').onclick=()=>$('remove-chat-dialog').close();

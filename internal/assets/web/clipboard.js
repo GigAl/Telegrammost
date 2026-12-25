@@ -16,9 +16,55 @@ function queueAttachments(selected){
   const error=attachmentLimitError(selected);if(error){toast(error);return false;}
   files.push(...selected);renderFiles();return true;
 }
-$('message').addEventListener('paste',event=>{
+// Содержимое template остаётся вне страницы, включая изображения и скрипты.
+function clipboardMarkdown(html){
+  if(!html)return '';
+  const template=document.createElement('template');
+  template.innerHTML=html;
+  const root=template.content;
+  root.querySelectorAll('script,style,noscript,iframe,object,[hidden]').forEach(node=>node.remove());
+  let linked=false;
+  for(const anchor of root.querySelectorAll('a[href]')){
+    const label=anchor.textContent.trim();
+    if(!label)continue;
+    let url;
+    try{url=new URL(anchor.getAttribute('href'));}catch{continue;}
+    if(!['http:','https:','mailto:'].includes(url.protocol))continue;
+    const text=label.replace(/\s+/g,' ').replace(/([\\\[\]*_~\x60])/g,'\\$1');
+    const href=url.href.replace(/\(/g,'%28').replace(/\)/g,'%29');
+    anchor.replaceWith('['+text+']('+href+')');
+    linked=true;
+  }
+  if(!linked)return '';
+  let result='';
+  function line(){if(result&&!result.endsWith('\n'))result+='\n';}
+  function visit(node){
+    if(node.nodeType===Node.TEXT_NODE){result+=node.data.replace(/[\r\n\t]+/g,' ');return;}
+    if(node.nodeName==='BR'){result+='\n';return;}
+    const block=node.matches?.('div,p,li,tr,blockquote,h1,h2,h3,h4,h5,h6,pre');
+    if(block)line();
+    node.childNodes.forEach(visit);
+    if(block)line();
+  }
+  visit(root);
+  return result.trim();
+}
+function pasteMessage(event){
+  const markdown=clipboardMarkdown(event.clipboardData?.getData?.('text/html'));
+  if(markdown){
+    event.preventDefault();
+    const input=event.currentTarget;
+    if(document.activeElement!==input||!document.execCommand('insertText',false,markdown)){
+      input.setRangeText(markdown,input.selectionStart,input.selectionEnd,'end');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+    return;
+  }
+  if(event.currentTarget?.id==='edit-message-text')return;
   const selected=clipboardImageFiles(event.clipboardData);
-  if(!selected.length)return; // Keep normal text paste and keyboard behavior.
+  if(!selected.length)return;
   event.preventDefault();
   if(current)queueAttachments(selected);
-});
+}
+$('message').addEventListener('paste',pasteMessage);
+$('edit-message-text').addEventListener('paste',pasteMessage);

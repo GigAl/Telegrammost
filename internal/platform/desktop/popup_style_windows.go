@@ -25,7 +25,7 @@ func (d *desktop) stylePopup(dpi uintptr, width, height int32) {
 	}
 	oldFonts := []uintptr{d.popupFont, d.popupTitleFont, d.popupSmallFont, d.popupCloseFont}
 	d.popupFont, d.popupTitleFont, d.popupSmallFont, d.popupCloseFont = font(14, 400), font(13, 600), font(11, 400), font(20, 400)
-	for control, f := range map[uintptr]uintptr{d.popupTitle: d.popupTitleFont, d.popupSubtitle: d.popupSmallFont, d.popupBody: d.popupFont, d.popupHint: d.popupSmallFont, d.popupClose: d.popupCloseFont} {
+	for control, f := range map[uintptr]uintptr{d.popupTitle: d.popupTitleFont, d.popupSubtitle: d.popupSmallFont, d.popupBody: d.popupFont, d.popupHint: d.popupSmallFont, d.popupClose: d.popupCloseFont, d.popupReply: d.popupFont, d.popupSend: d.popupSmallFont} {
 		call(user32, "SendMessageW", control, 0x30, f, 1)
 	}
 	for _, f := range oldFonts {
@@ -83,7 +83,7 @@ func (d *desktop) paintPopup(h uintptr) {
 
 func (d *desktop) popupControlColor(dc, control uintptr) uintptr {
 	color := d.popupMutedColor
-	if control == d.popupTitle || control == d.popupBody {
+	if control == d.popupTitle || control == d.popupBody || control == d.popupReply {
 		color = d.popupTextColor
 	}
 	if control == d.popupHint {
